@@ -44,9 +44,9 @@ export function controleer(inv: ControleInvoer): Controle[] {
 
   // CROW 96b-regelset
   const ct = crowStatusTelling();
-  add({ id: 'crow96b', categorie: 'gegevens', titel: 'Rekenwaarden CROW 96b', status: ct.teVerifieren > 0 ? 'waarschuwing' : 'ok',
-    toelichting: ct.teVerifieren > 0
-      ? `${ct.teVerifieren} van ${ct.totaal} rekenwaarden zijn nog niet getoetst aan ${CROW96B_EDITIE}. Controleer maatvoering en maatregelnummer handmatig.`
+  add({ id: 'crow96b', categorie: 'gegevens', titel: 'Rekenwaarden CROW 96b', status: ct.teVerifieren + ct.openbareBron > 0 ? 'waarschuwing' : 'ok',
+    toelichting: ct.teVerifieren + ct.openbareBron > 0
+      ? `${ct.teVerifieren + ct.openbareBron} van ${ct.totaal} rekenwaarden zijn nog niet getoetst aan ${CROW96B_EDITIE} (${ct.openbareBron} komen uit openbare gemeentelijke handboeken die naar 96b verwijzen, ${ct.teVerifieren} zijn plaatshouders). Controleer maatvoering en maatregelnummer handmatig.`
       : `Alle rekenwaarden getoetst aan ${CROW96B_EDITIE}${ct.aanname ? ` (${ct.aanname} waarden zijn een aanname omdat 96b ze niet geeft)` : ''}.` });
   // Werkvak
   if (fase.werkvak.length < 2) add({ id: 'werkvak', categorie: 'tekening', titel: 'Werkvak getekend', status: 'fout', toelichting: 'Teken het werkvak als lijn op de kaart.' });

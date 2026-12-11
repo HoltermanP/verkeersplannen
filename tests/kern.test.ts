@@ -102,9 +102,9 @@ describe('gemeenteprofiel', () => {
 
 describe('ruimteberekening en maatregelkeuze', () => {
   it('huisaansluiting in breed trottoir raakt de rijbaan niet', () => {
-    const o = omgeving({}, { rijbaan: 6, trottoir: 2.5 });
+    const o = omgeving({}, { rijbaan: 6, trottoir: 3.0 });
     const r = berekenRuimte(o, { positie: 'trottoir', werkvakBreedte: 1.2, zijde: 'rechts' });
-    expect(r.voet.rest).toBeCloseTo(1.3);
+    expect(r.voet.rest).toBeCloseTo(1.8); // ≥ 1,35 m veiligheidsruimte en ≥ 1,50 m voetganger
     expect(r.werkInRijbaan).toBe(false);
     const m = genereerMaatregelen({ omgeving: o, intake: legeIntake(), ruimte: r, profiel: pw, werkvakLengte: 8 });
     expect(m.keuze.auto).toBe('A0');
@@ -113,25 +113,25 @@ describe('ruimteberekening en maatregelkeuze', () => {
   it('werkvak breder dan trottoir loopt de rijbaan in met veiligheidsruimte', () => {
     const o = omgeving({}, { rijbaan: 6, trottoir: 1.5 });
     const r = berekenRuimte(o, { positie: 'trottoir', werkvakBreedte: 2.0, zijde: 'rechts' });
-    expect(r.rijbaan.inname).toBeCloseTo(0.5 + 0.3); // 0,5 overloop + 0,3 veiligheidsruimte bij 30 km/u
-    expect(r.restRijbaan).toBeCloseTo(5.2);
+    expect(r.rijbaan.inname).toBeCloseTo(0.5 + 1.35); // 0,5 overloop + 1,35 veiligheidsruimte binnen de kom
+    expect(r.restRijbaan).toBeCloseTo(4.15);
     const m = genereerMaatregelen({ omgeving: o, intake: legeIntake(), ruimte: r, profiel: pw, werkvakLengte: 20 });
-    expect(m.keuze.auto).toBe('A2'); // 5,2 < 5,5: geen tweerichting; kort en rustig: voorrang
+    expect(m.keuze.auto).toBe('A2'); // 4,15 < 5,5: geen tweerichting; ≥ 3,5 en ≤ 25 m: voorrang
     expect(m.keuze.voet).not.toBe('V0');
   });
   it('sleuf in smalle rijbaan leidt tot afsluiting', () => {
     const o = omgeving({}, { rijbaan: 5 });
     const r = berekenRuimte(o, { positie: 'rijbaan', werkvakBreedte: 2.5, zijde: 'rechts' });
-    expect(r.restRijbaan).toBeCloseTo(2.2);
+    expect(r.restRijbaan).toBeCloseTo(1.15);
     const m = genereerMaatregelen({ omgeving: o, intake: legeIntake('sleuf-rijbaan'), ruimte: r, profiel: pw, werkvakLengte: 50 });
     expect(m.keuze.auto).toBe('A6');
     expect(m.auto.find((k) => k.maatregel.id === 'A3')?.haalbaar).toBe(false);
   });
   it('lang werkvak met druk verkeer kiest verkeerslichten', () => {
-    const o = omgeving({ intensiteitMvtPerUur: { waarde: 600, bron: 'handmatig' }, maxSnelheid: { waarde: 50, bron: 'handmatig' } }, { rijbaan: 7 });
+    const o = omgeving({ intensiteitMvtPerUur: { waarde: 600, bron: 'handmatig' }, maxSnelheid: { waarde: 50, bron: 'handmatig' } }, { rijbaan: 8 });
     const r = berekenRuimte(o, { positie: 'rijbaan', werkvakBreedte: 2.5, zijde: 'rechts' });
-    expect(r.restRijbaan).toBeCloseTo(4.0);
-    const m = genereerMaatregelen({ omgeving: o, intake: legeIntake('sleuf-rijbaan'), ruimte: r, profiel: pw, werkvakLengte: 120 });
+    expect(r.restRijbaan).toBeCloseTo(4.15);
+    const m = genereerMaatregelen({ omgeving: o, intake: legeIntake('sleuf-rijbaan'), ruimte: r, profiel: pw, werkvakLengte: 70 });
     expect(m.keuze.auto).toBe('A3');
     expect(m.extra.some((e) => e.code === 'A1-30')).toBe(true);
   });
@@ -183,7 +183,7 @@ describe('volledige uitwerking', () => {
     };
     const project: Project = {
       id: 'p', klantId: null, naam: 'Test', projectnummer: 'VP-1', status: 'in uitwerking', aangemaakt: VANDAAG, gewijzigd: VANDAAG, opsteller: 'PV',
-      intake, omgeving: omgeving({ maxSnelheid: { waarde: 50, bron: 'handmatig' }, intensiteitMvtPerUur: { waarde: 600, bron: 'handmatig' } }, { rijbaan: 7 }), fasen: [fase], versies: [],
+      intake, omgeving: omgeving({ maxSnelheid: { waarde: 50, bron: 'handmatig' }, intensiteitMvtPerUur: { waarde: 600, bron: 'handmatig' } }, { rijbaan: 8 }), fasen: [fase], versies: [],
     };
     const plan = werkPlanUit(project, null, {}, VANDAAG);
     const f = plan.fasen[0];
@@ -216,9 +216,9 @@ describe('volledige uitwerking', () => {
 import { CROW96B, crowRegels, crowStatusTelling, snelheidsParameters as sp96 } from '../src/core';
 describe('CROW 96b-regelset', () => {
   it('elke regel heeft bron en status', () => {
-    for (const r of crowRegels()) { expect(r.bron.length).toBeGreaterThan(0); expect(['nog te verifiëren', 'geverifieerd', 'aanname']).toContain(r.status); }
+    for (const r of crowRegels()) { expect(r.bron.length).toBeGreaterThan(0); expect(['nog te verifiëren', 'openbare bron', 'geverifieerd', 'aanname']).toContain(r.status); }
     const t = crowStatusTelling();
-    expect(t.geverifieerd + t.teVerifieren + t.aanname).toBe(t.totaal);
+    expect(t.geverifieerd + t.openbareBron + t.teVerifieren + t.aanname).toBe(t.totaal);
   });
   it('snelheidsparameters komen uit de regelset', () => {
     expect(sp96(50).veiligheidsruimteZijdelings).toBe(CROW96B.snelheidsklassen[1].veiligheidsruimteZijdelings.waarde);

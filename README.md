@@ -38,7 +38,7 @@ Gelaagd: landelijke basis → provincie → gemeente → gebied. Elke regel heef
 
 Zie ook het scherm *Over en aannames* in de app.
 
-- Alle rekenwaarden uit CROW 96b (veiligheidsruimte, voorwaarschuwing, bakenafstanden, invoeglengtes, minimale breedtes, drempels voor wisselstroken en het 96b-maatregelnummer per maatregel) staan in één bestand: `src/core/crow96b.ts`. Elke waarde heeft een bron en een status. Zolang de status "nog te verifiëren" is, is de waarde een plaatshouder; de controle in de app meldt dat. Na ontvangst van de publicatie per regel waarde, bron (paragraaf/tabel) en status invullen. Geeft 96b geen getal, dan status "aanname".
+- Alle rekenwaarden uit CROW 96b (veiligheidsruimte, voorwaarschuwing, bakenafstanden, invoeglengtes, minimale breedtes, drempels voor wisselstroken en het 96b-maatregelnummer per maatregel) staan in één bestand: `src/core/crow96b.ts`. Elke waarde heeft een bron en een status. Zolang de status "nog te verifiëren" is, is de waarde een plaatshouder; de controle in de app meldt dat. Waar openbare gemeentelijke handboeken die naar 96b verwijzen een getal geven, is dat overgenomen met status "openbare bron" (strengste waarde bij verschillen, afwijking in de notitie). De CROW Kennisbank zelf is bewust niet gebruikt: CROW staat gebruik van de content voor AI-doeleinden niet toe. Na ontvangst van de publicatie per regel waarde, bron (paragraaf/tabel) en status invullen. Geeft 96b geen getal, dan status "aanname".
 - CROW-inhoud valt onder de CROW-licentie: alleen in de privérepository.
 - Intensiteiten zijn kentallen; snelheid uit OpenStreetMap (NDW Wegkenmerken nog niet gekoppeld).
 - Omleidingen worden getekend, nog niet berekend. Melvin-indienen gaat handmatig.

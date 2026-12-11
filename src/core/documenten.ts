@@ -53,8 +53,8 @@ export function toelichting(project: Project, plan: PlanUitwerking, fu: FaseUitw
       `Ruimte: inname rijbaan ${m(r.rijbaan.inname)} inclusief veiligheidsruimte ${m(r.veiligheidsruimte)}; resterende rijbaan ${m(r.restRijbaan)}. Resterend trottoir ${m(r.voet.rest)}, resterende fietsvoorziening ${m(r.fiets.rest)}.`,
       ...fu.pakket.extra.map((e) => `Aanvullend: ${e.omschrijving}`),
       `CROW-referentie: ${auto.crowReferentie}; ${crowNummer(auto.id)}.`,
-      (() => { const t = crowStatusTelling(); return t.teVerifieren > 0
-        ? `Maatvoering volgens de CROW 96b-regelset van de app; ${t.teVerifieren} van ${t.totaal} waarden zijn nog niet getoetst aan ${CROW96B_EDITIE}.`
+      (() => { const t = crowStatusTelling(); return t.teVerifieren + t.openbareBron > 0
+        ? `Maatvoering volgens de CROW 96b-regelset van de app; ${t.openbareBron} waarden komen uit openbare gemeentelijke handboeken die naar 96b verwijzen en ${t.teVerifieren} zijn nog plaatshouder. Geen van beide is getoetst aan ${CROW96B_EDITIE} zelf.`
         : `Maatvoering getoetst aan ${CROW96B_EDITIE}.`; })(),
     ],
   });
