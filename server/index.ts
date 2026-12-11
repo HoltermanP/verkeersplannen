@@ -1,0 +1,152 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
+import type { GebiedProfiel, GemeenteProfiel, Intake, Klant, LngLat, Project } from '../src/core';
+import { db, DB_PAD, nu, tabel } from './db';
+
+const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
+const klanten = tabel<Klant>('klanten');
+const projecten = tabel<Project>('projecten');
+
+app.get('/api/gezondheid', async () => ({ ok: true, database: DB_PAD }));
+
+// ---------- Klanten ----------
+app.get('/api/klanten', async () => klanten.alle());
+app.post<{ Body: Partial<Klant> }>('/api/klanten', async (req) => klanten.bewaar({ ...(req.body as Klant), id: randomUUID() }));
+app.put<{ Params: { id: string }; Body: Klant }>('/api/klanten/:id', async (req) => klanten.bewaar({ ...req.body, id: req.params.id }));
+app.delete<{ Params: { id: string } }>('/api/klanten/:id', async (req) => {
+  klanten.verwijder(req.params.id);
+  return { ok: true };
+});
+
+// ---------- Projecten ----------
+app.get('/api/projecten', async () => projecten.alle());
+app.get<{ Params: { id: string } }>('/api/projecten/:id', async (req, rep) => projecten.een(req.params.id) ?? rep.code(404).send({ fout: 'Project niet gevonden' }));
+app.post<{ Body: Project }>('/api/projecten', async (req) => projecten.bewaar({ ...req.body, id: randomUUID(), aangemaakt: nu(), gewijzigd: nu() }));
+app.put<{ Params: { id: string }; Body: Project }>('/api/projecten/:id', async (req) => projecten.bewaar({ ...req.body, id: req.params.id, gewijzigd: nu() }));
+app.delete<{ Params: { id: string } }>('/api/projecten/:id', async (req) => {
+  projecten.verwijder(req.params.id);
+  db.prepare('DELETE FROM intake_links WHERE project_id = ?').run(req.params.id);
+  return { ok: true };
+});
+app.get<{ Params: { id: string } }>('/api/projecten/:id/historie', async (req) =>
+  (db.prepare('SELECT id, opgeslagen FROM project_historie WHERE project_id = ? ORDER BY id DESC').all(req.params.id)),
+);
+app.get<{ Params: { id: string; hid: string } }>('/api/projecten/:id/historie/:hid', async (req, rep) => {
+  const r = db.prepare('SELECT data FROM project_historie WHERE project_id = ? AND id = ?').get(req.params.id, Number(req.params.hid)) as { data: string } | undefined;
+  return r ? JSON.parse(r.data) : rep.code(404).send({ fout: 'Versie niet gevonden' });
+});
+
+// ---------- Klantintake via link ----------
+app.post<{ Params: { id: string } }>('/api/projecten/:id/intake-link', async (req, rep) => {
+  if (!projecten.een(req.params.id)) return rep.code(404).send({ fout: 'Project niet gevonden' });
+  const token = randomBytes(18).toString('base64url');
+  db.prepare('INSERT INTO intake_links (token, project_id, aangemaakt) VALUES (?, ?, ?)').run(token, req.params.id, nu());
+  return { token };
+});
+app.get<{ Params: { id: string } }>('/api/projecten/:id/intake-links', async (req) =>
+  db.prepare('SELECT token, aangemaakt, ingevuld FROM intake_links WHERE project_id = ? ORDER BY aangemaakt DESC').all(req.params.id),
+);
+
+function projectVoorToken(token: string): Project | undefined {
+  const r = db.prepare('SELECT project_id FROM intake_links WHERE token = ?').get(token) as { project_id: string } | undefined;
+  return r ? projecten.een(r.project_id) : undefined;
+}
+
+// Publieke intake: geeft alleen wat de klant nodig heeft
+app.get<{ Params: { token: string } }>('/api/intake/:token', async (req, rep) => {
+  const p = projectVoorToken(req.params.token);
+  if (!p) return rep.code(404).send({ fout: 'Deze intakelink is ongeldig of verlopen.' });
+  const k = p.klantId ? klanten.een(p.klantId) : undefined;
+  return { projectnaam: p.naam, intake: p.intake, werkvak: p.fasen[0]?.werkvak ?? [], klant: k ?? null };
+});
+
+interface IntakeInzending { intake: Intake; werkvak: LngLat[]; klant?: Partial<Klant> }
+app.put<{ Params: { token: string }; Body: IntakeInzending }>('/api/intake/:token', async (req, rep) => {
+  const p = projectVoorToken(req.params.token);
+  if (!p) return rep.code(404).send({ fout: 'Deze intakelink is ongeldig of verlopen.' });
+  const { intake, werkvak, klant } = req.body;
+  p.intake = { ...p.intake, ...intake };
+  if (Array.isArray(werkvak) && werkvak.length >= 2) {
+    if (!p.fasen.length) {
+      p.fasen.push({ id: randomUUID(), naam: '1', werkvak, positie: p.intake.positie, zijde: p.intake.zijde, werkvakBreedte: p.intake.werkvakBreedte, keuze: {}, symbolenVergrendeld: false, symbolen: [], omleiding: [] });
+    } else p.fasen[0].werkvak = werkvak;
+  }
+  if (klant) {
+    const bestaand = p.klantId ? klanten.een(p.klantId) : undefined;
+    const nieuw: Klant = { brl9101: false, bedrijf: '', contactpersoon: '', telefoon: '', calamiteitennummer: '', email: '', ...bestaand, ...klant, id: bestaand?.id ?? randomUUID() };
+    klanten.bewaar(nieuw);
+    p.klantId = nieuw.id;
+  }
+  p.gewijzigd = nu();
+  projecten.bewaar(p);
+  db.prepare('UPDATE intake_links SET ingevuld = ? WHERE token = ?').run(nu(), req.params.token);
+  return { ok: true };
+});
+
+// ---------- Gemeenteprofielen ----------
+app.get('/api/profielen', async () => {
+  const gemeenten: Record<string, GemeenteProfiel> = {};
+  for (const r of db.prepare('SELECT data FROM gemeente_profielen').all() as { data: string }[]) {
+    const g = JSON.parse(r.data) as GemeenteProfiel;
+    gemeenten[g.code] = g;
+  }
+  const gebieden = (db.prepare('SELECT data FROM gebied_profielen').all() as { data: string }[]).map((r) => JSON.parse(r.data) as GebiedProfiel);
+  return { gemeenten, gebieden };
+});
+app.put<{ Params: { code: string }; Body: GemeenteProfiel }>('/api/profielen/gemeenten/:code', async (req) => {
+  const g = { ...req.body, code: req.params.code };
+  db.prepare('INSERT INTO gemeente_profielen (code, data, gewijzigd) VALUES (?, ?, ?) ON CONFLICT(code) DO UPDATE SET data = excluded.data, gewijzigd = excluded.gewijzigd').run(g.code, JSON.stringify(g), nu());
+  return g;
+});
+app.put<{ Params: { id: string }; Body: GebiedProfiel }>('/api/profielen/gebieden/:id', async (req) => {
+  const g = { ...req.body, id: req.params.id };
+  db.prepare('INSERT INTO gebied_profielen (id, gemeentecode, data, gewijzigd) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, gemeentecode = excluded.gemeentecode, gewijzigd = excluded.gewijzigd').run(g.id, g.gemeentecode, JSON.stringify(g), nu());
+  return g;
+});
+app.delete<{ Params: { id: string } }>('/api/profielen/gebieden/:id', async (req) => {
+  db.prepare('DELETE FROM gebied_profielen WHERE id = ?').run(req.params.id);
+  return { ok: true };
+});
+
+// ---------- OpenStreetMap (Overpass) proxy ----------
+// Overpass vraagt een herkenbare User-Agent; via de server gaat dat betrouwbaarder dan vanuit de browser.
+const osmCache = new Map<string, { t: number; data: unknown }>();
+app.post<{ Body: { query: string } }>('/api/osm', async (req, rep) => {
+  const q = String(req.body?.query ?? '');
+  if (!q.startsWith('[out:json]') || q.length > 4000) return rep.code(400).send({ fout: 'Ongeldige query' });
+  const hit = osmCache.get(q);
+  if (hit && Date.now() - hit.t < 6 * 3600_000) return hit.data;
+  const bronnen = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  let laatsteFout = '';
+  for (const url of bronnen) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'verkeersplannen-app/0.1 (intern ingenieurswerk)' },
+        body: 'data=' + encodeURIComponent(q),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!res.ok) { laatsteFout = `${url}: HTTP ${res.status}`; continue; }
+      const data = await res.json();
+      osmCache.set(q, { t: Date.now(), data });
+      return data;
+    } catch (e) {
+      laatsteFout = `${url}: ${(e as Error).message}`;
+    }
+  }
+  return rep.code(502).send({ fout: 'OpenStreetMap (Overpass) niet bereikbaar', detail: laatsteFout });
+});
+
+// ---------- Webapp (productie) ----------
+const dist = resolve('dist');
+if (process.env.NODE_ENV === 'production' && existsSync(dist)) {
+  await app.register(fastifyStatic, { root: dist });
+  app.setNotFoundHandler((req, rep) => (req.url.startsWith('/api/') ? rep.code(404).send({ fout: 'Niet gevonden' }) : rep.sendFile('index.html')));
+}
+
+const port = Number(process.env.PORT ?? (process.env.NODE_ENV === 'production' ? 5173 : 5174));
+await app.listen({ port, host: process.env.HOST ?? '127.0.0.1' });
+console.log(`Verkeersplannen-server op http://localhost:${port} (database: ${DB_PAD})`);

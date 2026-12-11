@@ -1,0 +1,206 @@
+// Kern-datamodel van de verkeersplannen-app.
+// Coördinaten worden opgeslagen in WGS84 (lon, lat) zoals de kaart ze levert;
+// rekenwerk in meters gebeurt in RD (EPSG:28992), zie geo.ts.
+
+export type LngLat = [number, number];
+
+/** Herkomst en betrouwbaarheid van een waarde. */
+export type WaardeStatus =
+  | 'geverifieerd' // uit geldende lokale regeling of bevestigd door wegbeheerder
+  | 'uitgelezen' // uit een bron gehaald (handmatig of AI), nog niet nagekeken
+  | 'afgeleid' // overgenomen uit regio of landelijke basis
+  | 'verouderd'; // bron gewijzigd of ouder dan de geldigheidstermijn
+
+export type BronStatus =
+  | 'open data' // automatisch opgehaald uit een open bron
+  | 'geschat' // afgeleid door de app (bijv. intensiteit uit wegtype)
+  | 'handmatig' // ingevoerd of bevestigd door de ingenieur
+  | 'klant'; // aangeleverd door de klant
+
+export interface Bronwaarde<T> {
+  waarde: T;
+  bron: BronStatus;
+  toelichting?: string; // bijv. "PDOK NWB wegvak 147291186"
+}
+
+export type Werkpositie =
+  | 'berm'
+  | 'trottoir'
+  | 'fietspad'
+  | 'parkeerstrook'
+  | 'rijbaan'
+  | 'kruispunt';
+
+export type WerktijdType = 'dag' | 'nacht' | 'dag+nacht' | 'weekend';
+
+export interface Klant {
+  id: string;
+  bedrijf: string;
+  contactpersoon: string;
+  telefoon: string;
+  calamiteitennummer: string; // 24/7
+  email: string;
+  brl9101: boolean;
+  notities?: string;
+}
+
+export interface Intake {
+  werktypeId: string;
+  omschrijving: string;
+  werkmethode: string;
+  adres: string;
+  positie: Werkpositie;
+  /** Breedte van het werkvak in meter, exclusief veiligheidsruimte. */
+  werkvakBreedte: number;
+  /** Lengte van het werkvak in meter (wordt ook uit de getekende lijn berekend). */
+  werkvakLengte: number;
+  /** Zijde van de weg waar het werk ligt, gezien in tekenrichting van de lijn. */
+  zijde: 'links' | 'rechts' | 'midden';
+  startdatum: string; // ISO yyyy-mm-dd
+  duurWerkdagen: number;
+  werktijden: WerktijdType;
+  metersPerDag?: number;
+  flexibiliteit: {
+    nachtwerk: boolean;
+    weekendwerk: boolean;
+    inDelen: boolean;
+    volledigeAfsluitingToegestaan: boolean;
+    opschuiven: boolean;
+  };
+  bereikbaarheid: {
+    geblokkeerdeInritten: number;
+    maxDuurBlokkadeUren: number;
+    adresVanTweeKantenBereikbaar: boolean;
+  };
+  materieel: string;
+  eigenAfzetmateriaal: string;
+  verkeersregelaars: { beschikbaar: boolean; aantal: number };
+  opdrachtgeversvoorwaarden: string;
+  klicMeldnummer: string;
+  instemmingsbesluitNummer: string;
+  opmerkingen: string;
+}
+
+export interface Wegprofiel {
+  rijbaanBreedte: Bronwaarde<number>;
+  rijstroken: Bronwaarde<number>;
+  fietsvoorziening: Bronwaarde<'geen' | 'fietsstrook' | 'vrijliggend fietspad'>;
+  fietspadBreedte: Bronwaarde<number>;
+  trottoirBreedte: Bronwaarde<number>;
+  parkeerstrookBreedte: Bronwaarde<number>;
+  bermBreedte: Bronwaarde<number>;
+}
+
+export type Wegbeheerdersoort = 'G' | 'P' | 'R' | 'W' | 'T' | 'onbekend';
+export type Wegcategorie = 'erftoegangsweg' | 'gebiedsontsluitingsweg' | 'stroomweg';
+
+export interface PuntObject {
+  naam: string;
+  soort: string;
+  afstand: number; // meter tot het werkvak
+  positie?: LngLat;
+  bron: string;
+}
+
+export interface Omgeving {
+  gescandOp?: string;
+  gemeente: Bronwaarde<{ code: string; naam: string }>;
+  provincie: Bronwaarde<string>;
+  straatnaam: Bronwaarde<string>;
+  woonplaats: Bronwaarde<string>;
+  wegbeheerder: Bronwaarde<{ soort: Wegbeheerdersoort; naam: string }>;
+  binnenBebouwdeKom: Bronwaarde<boolean>;
+  wegcategorie: Bronwaarde<Wegcategorie>;
+  maxSnelheid: Bronwaarde<number>;
+  intensiteitMvtPerUur: Bronwaarde<number>; // maatgevend spitsuur, beide richtingen
+  vrachtAandeel: Bronwaarde<number>; // 0..1
+  fietsintensiteit: Bronwaarde<'laag' | 'gemiddeld' | 'hoog'>;
+  profiel: Wegprofiel;
+  busroute: Bronwaarde<boolean>;
+  hoofdfietsroute: Bronwaarde<boolean>;
+  aanrijrouteHulpdiensten: Bronwaarde<boolean>;
+  winkelgebied: Bronwaarde<boolean>;
+  bushaltes: PuntObject[];
+  scholen: PuntObject[];
+  gevoeligeObjecten: PuntObject[];
+  adressenInWerkvak: number;
+  andereWerken: string[];
+  evenementen: Evenement[];
+  waarschuwingen: string[];
+}
+
+export interface Evenement {
+  naam: string;
+  van: string; // ISO date
+  tot: string;
+  bron: string;
+}
+
+export type SymboolType =
+  | 'bord'
+  | 'baken'
+  | 'schrikhek'
+  | 'afzethek'
+  | 'barrier'
+  | 'verkeerslicht'
+  | 'verkeersregelaar'
+  | 'pijlwagen'
+  | 'flitslicht'
+  | 'rijplaat'
+  | 'loopplank'
+  | 'keet'
+  | 'tekst';
+
+export interface Symbool {
+  id: string;
+  type: SymboolType;
+  code?: string; // RVV-code of WIU-code bij borden
+  label?: string;
+  positie: LngLat;
+  rotatie?: number; // graden, 0 = noord
+  aantal?: number;
+  automatisch: boolean; // door app geplaatst (true) of handmatig (false)
+}
+
+export interface Fase {
+  id: string;
+  naam: string;
+  /** Getekende hartlijn van het werkvak. */
+  werkvak: LngLat[];
+  positie: Werkpositie;
+  zijde: 'links' | 'rechts' | 'midden';
+  werkvakBreedte: number;
+  van?: string;
+  tot?: string;
+  /** Keuze van de ingenieur; leeg = advies van de maatregelgenerator volgen. */
+  keuze: { auto?: string; fiets?: string; voet?: string };
+  /** Symbolen niet automatisch opnieuw plaatsen na wijzigingen (handmatig bewerkt). */
+  symbolenVergrendeld: boolean;
+  symbolen: Symbool[];
+  omleiding: LngLat[]; // handmatig getekende omleidingsroute
+}
+
+export interface ProjectVersie {
+  nummer: number;
+  datum: string;
+  omschrijving: string;
+}
+
+export type ProjectStatus = 'intake' | 'in uitwerking' | 'ter controle' | 'ingediend' | 'goedgekeurd' | 'afgekeurd' | 'uitgevoerd';
+
+export interface Project {
+  id: string;
+  klantId: string | null;
+  naam: string;
+  projectnummer: string;
+  status: ProjectStatus;
+  aangemaakt: string;
+  gewijzigd: string;
+  opsteller: string;
+  intake: Intake;
+  omgeving: Omgeving | null;
+  fasen: Fase[];
+  versies: ProjectVersie[];
+  reactieWegbeheerder?: string;
+  uren?: number;
+}

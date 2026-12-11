@@ -1,0 +1,44 @@
+import type { GebiedProfiel, GemeenteProfiel, Intake, Klant, LngLat, Project } from '../core';
+
+async function vraag<T>(pad: string, opties: RequestInit = {}): Promise<T> {
+  const res = await fetch(pad, { ...opties, headers: { 'Content-Type': 'application/json', ...(opties.headers ?? {}) } });
+  if (!res.ok) {
+    let fout = `${res.status} ${res.statusText}`;
+    try { fout = (await res.json()).fout ?? fout; } catch { /* leeg */ }
+    throw new Error(fout);
+  }
+  return res.json();
+}
+const json = (b: unknown) => JSON.stringify(b);
+
+export const api = {
+  klanten: () => vraag<Klant[]>('/api/klanten'),
+  nieuweKlant: (k: Partial<Klant>) => vraag<Klant>('/api/klanten', { method: 'POST', body: json(k) }),
+  bewaarKlant: (k: Klant) => vraag<Klant>(`/api/klanten/${k.id}`, { method: 'PUT', body: json(k) }),
+  verwijderKlant: (id: string) => vraag(`/api/klanten/${id}`, { method: 'DELETE' }),
+  projecten: () => vraag<Project[]>('/api/projecten'),
+  project: (id: string) => vraag<Project>(`/api/projecten/${id}`),
+  nieuwProject: (p: Project) => vraag<Project>('/api/projecten', { method: 'POST', body: json(p) }),
+  bewaarProject: (p: Project) => vraag<Project>(`/api/projecten/${p.id}`, { method: 'PUT', body: json(p) }),
+  verwijderProject: (id: string) => vraag(`/api/projecten/${id}`, { method: 'DELETE' }),
+  intakeLink: (id: string) => vraag<{ token: string }>(`/api/projecten/${id}/intake-link`, { method: 'POST' }),
+  intakeLinks: (id: string) => vraag<{ token: string; aangemaakt: string; ingevuld: string | null }[]>(`/api/projecten/${id}/intake-links`),
+  historie: (id: string) => vraag<{ id: number; opgeslagen: string }[]>(`/api/projecten/${id}/historie`),
+  historieVersie: (id: string, hid: number) => vraag<Project>(`/api/projecten/${id}/historie/${hid}`),
+  intake: (token: string) => vraag<{ projectnaam: string; intake: Intake; werkvak: LngLat[]; klant: Klant | null }>(`/api/intake/${token}`),
+  stuurIntake: (token: string, body: { intake: Intake; werkvak: LngLat[]; klant: Partial<Klant> }) => vraag(`/api/intake/${token}`, { method: 'PUT', body: json(body) }),
+  profielen: () => vraag<{ gemeenten: Record<string, GemeenteProfiel>; gebieden: GebiedProfiel[] }>('/api/profielen'),
+  bewaarGemeente: (g: GemeenteProfiel) => vraag<GemeenteProfiel>(`/api/profielen/gemeenten/${g.code}`, { method: 'PUT', body: json(g) }),
+  bewaarGebied: (g: GebiedProfiel) => vraag<GebiedProfiel>(`/api/profielen/gebieden/${g.id}`, { method: 'PUT', body: json(g) }),
+  verwijderGebied: (id: string) => vraag(`/api/profielen/gebieden/${id}`, { method: 'DELETE' }),
+  osm: (query: string) => vraag<{ elements: OsmElement[] }>('/api/osm', { method: 'POST', body: json({ query }) }),
+};
+
+export interface OsmElement {
+  type: 'node' | 'way' | 'relation';
+  id: number;
+  lat?: number;
+  lon?: number;
+  center?: { lat: number; lon: number };
+  tags?: Record<string, string>;
+}
