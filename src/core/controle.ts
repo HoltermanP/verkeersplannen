@@ -1,3 +1,4 @@
+import { crowStatusTelling, CROW96B_EDITIE } from './crow96b';
 import { lengteWGS } from './geo';
 import type { Maatregelpakket } from './maatregelen';
 import type { Planningstoets } from './planning';
@@ -41,6 +42,12 @@ export function controleer(inv: ControleInvoer): Controle[] {
   const bus = o.busroute.waarde || o.vrachtAandeel.waarde > 0.1;
   const minTwee = bus ? p.rijbaanMinTweerichtingBus : p.rijbaanMinTweerichting;
 
+  // CROW 96b-regelset
+  const ct = crowStatusTelling();
+  add({ id: 'crow96b', categorie: 'gegevens', titel: 'Rekenwaarden CROW 96b', status: ct.teVerifieren > 0 ? 'waarschuwing' : 'ok',
+    toelichting: ct.teVerifieren > 0
+      ? `${ct.teVerifieren} van ${ct.totaal} rekenwaarden zijn nog niet getoetst aan ${CROW96B_EDITIE}. Controleer maatvoering en maatregelnummer handmatig.`
+      : `Alle rekenwaarden getoetst aan ${CROW96B_EDITIE}${ct.aanname ? ` (${ct.aanname} waarden zijn een aanname omdat 96b ze niet geeft)` : ''}.` });
   // Werkvak
   if (fase.werkvak.length < 2) add({ id: 'werkvak', categorie: 'tekening', titel: 'Werkvak getekend', status: 'fout', toelichting: 'Teken het werkvak als lijn op de kaart.' });
   // Rijbaan

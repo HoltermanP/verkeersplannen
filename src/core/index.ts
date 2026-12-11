@@ -5,6 +5,7 @@ export * from './werktypes';
 export * from './omgeving';
 export * from './dwarsprofiel';
 export * from './ruimte';
+export * from './crow96b';
 export * from './maatregelen';
 export * from './plaatsing';
 export * from './planning';

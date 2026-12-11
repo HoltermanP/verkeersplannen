@@ -38,8 +38,8 @@ Gelaagd: landelijke basis → provincie → gemeente → gebied. Elke regel heef
 
 Zie ook het scherm *Over en aannames* in de app.
 
-- Veiligheidsruimte, voorwaarschuwingsafstanden, bakenafstanden, minimale breedtes en drempels voor wisselstroken zijn veilige standaardwaarden van de app, geen CROW-getallen. Controleren aan CROW 96b en zo nodig aanpassen in `src/core/profiel/landelijk.ts` en `src/core/maatregelen.ts`.
-- CROW-inhoud wordt niet overgenomen; het CROW 96b-maatregelnummer vult de ingenieur in.
+- Alle rekenwaarden uit CROW 96b (veiligheidsruimte, voorwaarschuwing, bakenafstanden, invoeglengtes, minimale breedtes, drempels voor wisselstroken en het 96b-maatregelnummer per maatregel) staan in één bestand: `src/core/crow96b.ts`. Elke waarde heeft een bron en een status. Zolang de status "nog te verifiëren" is, is de waarde een plaatshouder; de controle in de app meldt dat. Na ontvangst van de publicatie per regel waarde, bron (paragraaf/tabel) en status invullen. Geeft 96b geen getal, dan status "aanname".
+- CROW-inhoud valt onder de CROW-licentie: alleen in de privérepository.
 - Intensiteiten zijn kentallen; snelheid uit OpenStreetMap (NDW Wegkenmerken nog niet gekoppeld).
 - Omleidingen worden getekend, nog niet berekend. Melvin-indienen gaat handmatig.
 - Automatisch uitlezen van lokale richtlijnen (CVDR/Gemeenteblad, AI) volgt in fase 2. Rijkswegen (96a) vallen buiten scope.

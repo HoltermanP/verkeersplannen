@@ -212,3 +212,16 @@ describe('volledige uitwerking', () => {
     expect(f.planning.voorstellen.length).toBeGreaterThan(0);
   });
 });
+
+import { CROW96B, crowRegels, crowStatusTelling, snelheidsParameters as sp96 } from '../src/core';
+describe('CROW 96b-regelset', () => {
+  it('elke regel heeft bron en status', () => {
+    for (const r of crowRegels()) { expect(r.bron.length).toBeGreaterThan(0); expect(['nog te verifiëren', 'geverifieerd', 'aanname']).toContain(r.status); }
+    const t = crowStatusTelling();
+    expect(t.geverifieerd + t.teVerifieren + t.aanname).toBe(t.totaal);
+  });
+  it('snelheidsparameters komen uit de regelset', () => {
+    expect(sp96(50).veiligheidsruimteZijdelings).toBe(CROW96B.snelheidsklassen[1].veiligheidsruimteZijdelings.waarde);
+    expect(sp96(120).taperLengte).toBe(CROW96B.snelheidsklassen[4].taperLengte.waarde);
+  });
+});

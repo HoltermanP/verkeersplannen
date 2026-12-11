@@ -1,3 +1,4 @@
+import { CROW96B, CROW96B_EDITIE, snelheidsKlasse, type CrowBreedte } from '../crow96b';
 import type { ProfielLaagData, ProfielRegels } from './types';
 
 /**
@@ -6,6 +7,15 @@ import type { ProfielLaagData, ProfielRegels } from './types';
  * uit een landelijke bron komt, staat gemarkeerd met een notitie "aanname".
  */
 const crow = { titel: 'CROW 96b Werk in Uitvoering (2020)', url: 'https://www.crow.nl/werkinuitvoering' };
+/** Waarde uit de CROW 96b-regelset, met bron en status in de notitie. */
+function uitCrow<K extends CrowBreedte>(k: K) {
+  const w = CROW96B.breedtes[k];
+  return {
+    waarde: w.waarde,
+    bron: { titel: `${CROW96B_EDITIE}, ${w.bron}` },
+    notitie: `CROW 96b-regelset, status: ${w.status}.${w.notitie ? ' ' + w.notitie + '.' : ''}`,
+  };
+}
 const basis = { titel: 'Landelijke basis verkeersplannen-app (veilige standaardwaarde)' };
 
 export const LANDELIJKE_BASIS: { [K in keyof ProfielRegels]: { waarde: ProfielRegels[K]; bron: { titel: string; url?: string }; notitie?: string } } = {
@@ -18,14 +28,14 @@ export const LANDELIJKE_BASIS: { [K in keyof ProfielRegels]: { waarde: ProfielRe
   hulpdienstVrijeHoogte: { waarde: 4.2, bron: basis, notitie: 'Aanname: 4,20 m.' },
   maxOpenSleuf: { waarde: 40, bron: basis, notitie: 'Aanname: 40 m open sleuf voor een adres dat van één kant bereikbaar is.' },
   maxOpenSleufTweeKanten: { waarde: 80, bron: basis, notitie: 'Aanname: 80 m als het adres van twee kanten bereikbaar is.' },
-  voetgangerMinBreedte: { waarde: 1.0, bron: basis, notitie: 'Aanname: 1,00 m vrije doorgang (minimum; 1,50 m gewenst).' },
-  voetgangerDraaicirkel: { waarde: 1.5, bron: basis },
-  hellingbaanVanafHoogteverschilCm: { waarde: 2, bron: basis },
-  fietserMinBreedteEenrichting: { waarde: 1.5, bron: basis, notitie: 'Aanname: te verifiëren aan CROW 96b / Ontwerpwijzer fietsverkeer.' },
-  fietserMinBreedteTweerichting: { waarde: 2.5, bron: basis, notitie: 'Aanname: te verifiëren aan CROW 96b.' },
-  rijbaanMinTweerichting: { waarde: 5.5, bron: basis, notitie: 'Aanname: 2 x 2,75 m, te verifiëren aan CROW 96b.' },
-  rijbaanMinTweerichtingBus: { waarde: 6.0, bron: basis, notitie: 'Aanname: 2 x 3,00 m bij bus- of veel vrachtverkeer.' },
-  rijbaanMinEenStrook: { waarde: 3.0, bron: basis, notitie: 'Aanname: 3,00 m rijstrook; hulpdiensten vragen 3,50 m.' },
+  voetgangerMinBreedte: uitCrow('voetgangerMinBreedte'),
+  voetgangerDraaicirkel: uitCrow('voetgangerDraaicirkel'),
+  hellingbaanVanafHoogteverschilCm: uitCrow('hellingbaanVanafHoogteverschilCm'),
+  fietserMinBreedteEenrichting: uitCrow('fietserMinBreedteEenrichting'),
+  fietserMinBreedteTweerichting: uitCrow('fietserMinBreedteTweerichting'),
+  rijbaanMinTweerichting: uitCrow('rijbaanMinTweerichting'),
+  rijbaanMinTweerichtingBus: uitCrow('rijbaanMinTweerichtingBus'),
+  rijbaanMinEenStrook: uitCrow('rijbaanMinEenStrook'),
   bordenMaxDagenVooraf: { waarde: 3, bron: basis },
   decemberstop: { waarde: null, bron: basis, notitie: 'Geen landelijke decemberstop; per gemeente.' },
   verkeersbesluitVanafMaanden: { waarde: 4, bron: { titel: 'BABW (tijdelijke maatregelen langer dan 4 maanden vragen een verkeersbesluit)' } },
@@ -52,7 +62,7 @@ export function landelijkeLaag(): ProfielLaagData {
   return out;
 }
 
-/** Veiligheidsruimte en voorwaarschuwing per snelheid (aannames, te verifiëren aan CROW 96b). */
+/** Veiligheidsruimte, voorwaarschuwing en bakenafstanden per snelheid, uit de CROW 96b-regelset. */
 export interface SnelheidsParameters {
   veiligheidsruimteZijdelings: number; // m
   voorwaarschuwingAfstand: number; // m eerste bord voor werkvak
@@ -62,11 +72,14 @@ export interface SnelheidsParameters {
 }
 
 export function snelheidsParameters(snelheid: number): SnelheidsParameters {
-  if (snelheid <= 30) return { veiligheidsruimteZijdelings: 0.3, voorwaarschuwingAfstand: 30, bakenAfstandLangs: 5, bakenAfstandInvoeging: 2, taperLengte: 10 };
-  if (snelheid <= 50) return { veiligheidsruimteZijdelings: 0.5, voorwaarschuwingAfstand: 50, bakenAfstandLangs: 9, bakenAfstandInvoeging: 3, taperLengte: 20 };
-  if (snelheid <= 60) return { veiligheidsruimteZijdelings: 0.6, voorwaarschuwingAfstand: 100, bakenAfstandLangs: 12, bakenAfstandInvoeging: 4, taperLengte: 40 };
-  if (snelheid <= 80) return { veiligheidsruimteZijdelings: 1.0, voorwaarschuwingAfstand: 150, bakenAfstandLangs: 18, bakenAfstandInvoeging: 6, taperLengte: 80 };
-  return { veiligheidsruimteZijdelings: 1.5, voorwaarschuwingAfstand: 300, bakenAfstandLangs: 25, bakenAfstandInvoeging: 9, taperLengte: 150 };
+  const k = snelheidsKlasse(snelheid);
+  return {
+    veiligheidsruimteZijdelings: k.veiligheidsruimteZijdelings.waarde,
+    voorwaarschuwingAfstand: k.voorwaarschuwingAfstand.waarde,
+    bakenAfstandLangs: k.bakenAfstandLangs.waarde,
+    bakenAfstandInvoeging: k.bakenAfstandInvoeging.waarde,
+    taperLengte: k.taperLengte.waarde,
+  };
 }
 export const SNELHEIDSPARAMETERS_NOTITIE =
-  'Veiligheidsruimte, voorwaarschuwingsafstand en bakenafstanden zijn aannames van de app en moeten worden gecontroleerd aan de maatvoering in CROW 96b.';
+  'Veiligheidsruimte, voorwaarschuwingsafstand en bakenafstanden komen uit de CROW 96b-regelset (src/core/crow96b.ts). Zolang een waarde de status "nog te verifiëren" heeft, is het een plaatshouder die aan de publicatie moet worden getoetst.';

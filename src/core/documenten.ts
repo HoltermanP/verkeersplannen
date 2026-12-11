@@ -1,3 +1,4 @@
+import { crowNummer, crowStatusTelling, CROW96B_EDITIE } from './crow96b';
 import { SNELHEIDSPARAMETERS_NOTITIE } from './profiel/landelijk';
 import { maatregel } from './maatregelen';
 import { PROFIEL_LABELS, waarden } from './profiel/resolve';
@@ -51,7 +52,10 @@ export function toelichting(project: Project, plan: PlanUitwerking, fu: FaseUitw
       `Voetgangers: ${voet.naam}. ${voet.beschrijving}`,
       `Ruimte: inname rijbaan ${m(r.rijbaan.inname)} inclusief veiligheidsruimte ${m(r.veiligheidsruimte)}; resterende rijbaan ${m(r.restRijbaan)}. Resterend trottoir ${m(r.voet.rest)}, resterende fietsvoorziening ${m(r.fiets.rest)}.`,
       ...fu.pakket.extra.map((e) => `Aanvullend: ${e.omschrijving}`),
-      `CROW-referentie: ${auto.crowReferentie}.`,
+      `CROW-referentie: ${auto.crowReferentie}; ${crowNummer(auto.id)}.`,
+      (() => { const t = crowStatusTelling(); return t.teVerifieren > 0
+        ? `Maatvoering volgens de CROW 96b-regelset van de app; ${t.teVerifieren} van ${t.totaal} waarden zijn nog niet getoetst aan ${CROW96B_EDITIE}.`
+        : `Maatvoering getoetst aan ${CROW96B_EDITIE}.`; })(),
     ],
   });
   s.push({
@@ -174,6 +178,6 @@ export function checklistUitvoering(fu: FaseUitwerking): string[] {
     'Verlichting werkt bij duisternis (bakenlampen, flitslichten).',
     'Dagelijkse schouw: materiaal op positie, niet omgewaaid, borden leesbaar.',
     'Na afloop: alles verwijderd uiterlijk de eerstvolgende werkdag; afgedekte borden weer zichtbaar.',
-    `CROW-referentie maatregel: ${maatregel(fu.keuze.auto)?.crowReferentie}.`,
+    `CROW-referentie maatregel: ${maatregel(fu.keuze.auto)?.crowReferentie}; ${crowNummer(fu.keuze.auto)}.`,
   ];
 }

@@ -1,3 +1,4 @@
+import { CROW96B } from './crow96b';
 import type { ProfielWaarden } from './profiel/resolve';
 import type { RuimteResultaat } from './ruimte';
 import type { Intake, Omgeving } from './types';
@@ -64,16 +65,10 @@ export interface Maatregelpakket {
   aandachtspunten: string[];
 }
 
-/** Drempels voor wisselstroken. Aannames, controleren aan CROW 96b. */
-export const WISSELSTROOK = {
-  voorrangMaxLengte: 50, // m werkvak waarbij overzicht voldoende wordt geacht
-  voorrangMaxIntensiteit: 300, // mvt/u beide richtingen
-  voorrangMaxSnelheid: 50,
-  verkeerslichtenMaxLengte: 300,
-  verkeerslichtenMaxIntensiteit: 1000,
-  fietsMengenMaxSnelheid: 50,
-  fietsMengenMaxIntensiteit: 500,
-};
+/** Drempels voor wisselstroken, uit de CROW 96b-regelset. */
+export const WISSELSTROOK = Object.fromEntries(
+  Object.entries(CROW96B.wisselstrook).map(([k, v]) => [k, v.waarde]),
+) as { [K in keyof typeof CROW96B.wisselstrook]: number };
 
 function kand(id: string, haalbaar: boolean, redenen: string[], voordelen: string[] = [], nadelen: string[] = []): Kandidaat {
   return { maatregel: maatregel(id)!, haalbaar, aanbevolen: false, voordelen, nadelen, redenen };

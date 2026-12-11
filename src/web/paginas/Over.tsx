@@ -1,4 +1,4 @@
-import { CATALOGUS, SNELHEIDSPARAMETERS_NOTITIE, snelheidsParameters, WISSELSTROOK } from '../../core';
+import { CATALOGUS, CROW96B_EDITIE, crowRegels, crowStatusTelling, SNELHEIDSPARAMETERS_NOTITIE, WISSELSTROOK } from '../../core';
 
 export function Over() {
   return (
@@ -17,8 +17,8 @@ export function Over() {
       <h2>Wat nog aanname of stub is</h2>
       <ul>
         <li>{SNELHEIDSPARAMETERS_NOTITIE}</li>
-        <li>Minimale breedtes voor tweerichtingsverkeer, één rijstrook en fietsers zijn veilige standaardwaarden van de app, geen CROW-getallen.</li>
-        <li>Drempels voor wisselstroken: voorrangsregeling tot {WISSELSTROOK.voorrangMaxLengte} m, {WISSELSTROOK.voorrangMaxIntensiteit} mvt/u en {WISSELSTROOK.voorrangMaxSnelheid} km/u; verkeerslichten tot {WISSELSTROOK.verkeerslichtenMaxLengte} m en {WISSELSTROOK.verkeerslichtenMaxIntensiteit} mvt/u. Aannames, te controleren aan CROW 96b.</li>
+        <li>Minimale breedtes voor rijbaan, fietsers en voetgangers staan in de CROW 96b-regelset en zijn nog niet aan de publicatie getoetst.</li>
+        <li>Drempels voor wisselstroken: voorrangsregeling tot {WISSELSTROOK.voorrangMaxLengte} m, {WISSELSTROOK.voorrangMaxIntensiteit} mvt/u en {WISSELSTROOK.voorrangMaxSnelheid} km/u; verkeerslichten tot {WISSELSTROOK.verkeerslichtenMaxLengte} m en {WISSELSTROOK.verkeerslichtenMaxIntensiteit} mvt/u. Uit de CROW 96b-regelset, nog te toetsen.</li>
         <li>Intensiteiten zijn kentallen per wegcategorie zolang er geen telling is.</li>
         <li>Maximumsnelheid komt uit OpenStreetMap; de NDW Wegkenmerkendatabase is nog niet gekoppeld.</li>
         <li>Bebouwde kom en winkelgebied worden geschat uit het aantal adressen en winkels (BAG) en moeten worden bevestigd.</li>
@@ -26,14 +26,15 @@ export function Over() {
         <li>Indienen in Melvin gebeurt handmatig met de aanvraaggegevens en PDF; een directe koppeling vraagt afstemming met NDW.</li>
         <li>Automatisch uitlezen van lokale richtlijnen (CVDR, Gemeenteblad) met AI volgt; tot die tijd per gemeente handmatig vastleggen met bron en status.</li>
         <li>Rijkswegen (CROW 96a, RWS-richtlijn) worden niet ondersteund.</li>
-        <li>CROW-inhoud en -tekeningen worden niet overgenomen; per maatregel vult de ingenieur het CROW 96b-nummer in.</li>
+        <li>CROW-tekeningen worden niet overgenomen; het 96b-maatregelnummer per maatregel staat in de regelset en wordt ingevuld na ontvangst van de publicatie.</li>
       </ul>
       <h2>Maatregelcatalogus</h2>
       <table className="lijst"><thead><tr><th>Code</th><th>Maatregel</th><th>Omschrijving</th></tr></thead>
         <tbody>{CATALOGUS.map((m) => <tr key={m.id}><td>{m.id}</td><td>{m.naam}</td><td>{m.beschrijving}</td></tr>)}</tbody></table>
-      <h2>Snelheidsparameters (aanname)</h2>
-      <table className="lijst"><thead><tr><th>Snelheid</th><th>Veiligheidsruimte</th><th>Voorwaarschuwing</th><th>Bakenafstand langs</th><th>Taper</th></tr></thead>
-        <tbody>{[30, 50, 60, 80, 100].map((v) => { const p = snelheidsParameters(v); return <tr key={v}><td>{v} km/u</td><td>{p.veiligheidsruimteZijdelings} m</td><td>{p.voorwaarschuwingAfstand} m</td><td>{p.bakenAfstandLangs} m</td><td>{p.taperLengte} m</td></tr>; })}</tbody></table>
+      <h2>CROW 96b-regelset</h2>
+      {(() => { const t = crowStatusTelling(); return <p>Bron: {CROW96B_EDITIE}. {t.geverifieerd} van {t.totaal} waarden geverifieerd, {t.teVerifieren} nog te verifiëren, {t.aanname} aanname (niet in 96b).</p>; })()}
+      <table className="lijst"><thead><tr><th>Regel</th><th>Waarde</th><th>Bron</th><th>Status</th></tr></thead>
+        <tbody>{crowRegels().map((r) => <tr key={r.sleutel}><td>{r.sleutel}</td><td>{r.waarde === null ? '-' : String(r.waarde)}</td><td>{r.bron}</td><td>{r.status}</td></tr>)}</tbody></table>
       <h2>Bronnen</h2>
       <p className="hint">Ondergronden en open data: PDOK (Kadaster, Rijkswaterstaat, Beeldmateriaal Nederland), CC BY 4.0. OpenStreetMap-bijdragers, ODbL. Schoolvakanties: rijksoverheid.nl.</p>
     </div>
