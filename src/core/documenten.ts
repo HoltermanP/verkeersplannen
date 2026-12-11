@@ -27,9 +27,10 @@ export function toelichting(project: Project, plan: PlanUitwerking, fu: FaseUitw
   s.push({
     kop: 'Werk en locatie',
     alineas: [
-      `${w.naam}: ${project.intake.omschrijving} Werkmethode: ${project.intake.werkmethode || '-'}.`,
+      `${w.naam}: ${project.intake.omschrijving.replace(/\.?$/, '.')} Werkmethode: ${project.intake.werkmethode || '-'}.`,
+      ...(project.intake.opmerkingen ? [`Opmerkingen: ${project.intake.opmerkingen}`] : []),
       `Locatie: ${o.straatnaam.waarde || project.intake.adres}${o.woonplaats.waarde ? ', ' + o.woonplaats.waarde : ''} (gemeente ${o.gemeente.waarde.naam || '-'}). Wegbeheerder: ${WEGBEHEERDER_NAMEN[o.wegbeheerder.waarde.soort] ?? 'onbekend'} ${o.wegbeheerder.waarde.naam}.`,
-      `Fase ${fu.fase.naam}: werkvak ${Math.round(fu.werkvakLengte)} m lang en ${m(fu.fase.werkvakBreedte)} breed in ${fu.fase.positie}, ${fu.fase.zijde} zijde. Periode ${datumNL(fu.planning.start)} t/m ${datumNL(fu.planning.eind)}, werktijden ${project.intake.werktijden}.`,
+      `Fase ${fu.fase.naam}: werkvak ${Math.round(fu.werkvakLengte)} m lang en ${m(fu.fase.werkvakBreedte)} breed in ${fu.fase.positie}, ${fu.fase.zijde === 'midden' ? 'midden op de weg' : fu.fase.zijde === 'links' ? 'linkerzijde' : 'rechterzijde'} (gezien in tekenrichting). Periode ${datumNL(fu.planning.start)} t/m ${datumNL(fu.planning.eind)}, werktijden ${project.intake.werktijden}.`,
     ],
   });
   s.push({
@@ -114,7 +115,7 @@ export function bewonersbrief(project: Project, plan: PlanUitwerking, fu: FaseUi
   else if (fu.keuze.auto !== 'A0') gevolgen.push(`Er geldt een tijdelijke verkeersmaatregel: ${auto.naam.toLowerCase()}. Houd rekening met enige vertraging.`);
   if (fu.keuze.voet === 'V3') gevolgen.push('Voetgangers worden gevraagd aan de overzijde te lopen.');
   if (fu.keuze.voet === 'V2') gevolgen.push('Voetgangers lopen via een tijdelijk, afgeschermd voetpad.');
-  if (fu.pakket.extra.some((e) => e.code === 'E1')) gevolgen.push('Langs het werk geldt een tijdelijk parkeerverbod.');
+  if (fu.pakket.extra.some((e) => e.code === 'E1') || fu.symbolen.some((x) => x.code === 'E1')) gevolgen.push('Langs het werk geldt een tijdelijk parkeerverbod.');
   if (project.intake.bereikbaarheid.geblokkeerdeInritten > 0) gevolgen.push('Uw in- of uitrit kan tijdelijk geblokkeerd zijn. De uitvoerder stemt dit vooraf met u af en zorgt waar nodig voor een loopplank of rijplaat.');
   if (!gevolgen.length) gevolgen.push('Het werk vindt naast de rijbaan plaats. U kunt de straat blijven gebruiken.');
   return [
@@ -122,7 +123,7 @@ export function bewonersbrief(project: Project, plan: PlanUitwerking, fu: FaseUi
     '',
     'Beste bewoner, beste ondernemer,',
     '',
-    `Van ${datumNL(fu.planning.start)} tot en met ${datumNL(fu.planning.eind)} voert ${klant?.bedrijf ?? 'de aannemer'} werkzaamheden uit bij u in de straat: ${werktype(project.intake.werktypeId).naam.toLowerCase()}. ${project.intake.omschrijving}`,
+    `Van ${datumNL(fu.planning.start)} tot en met ${datumNL(fu.planning.eind)} voert ${klant?.bedrijf ?? 'de aannemer'} werkzaamheden uit bij u in de straat: ${werktype(project.intake.werktypeId).naam.toLowerCase()}. ${project.intake.omschrijving.replace(/\.?$/, '.')}`,
     '',
     'Wat merkt u ervan?',
     ...gevolgen.map((g) => '- ' + g),

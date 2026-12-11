@@ -12,7 +12,7 @@ function uitCrow<K extends CrowBreedte>(k: K) {
   const w = CROW96B.breedtes[k];
   return {
     waarde: w.waarde,
-    bron: { titel: `${CROW96B_EDITIE}, ${w.bron}` },
+    bron: { titel: w.status === 'openbare bron' ? `${w.bron} (verwijst naar CROW 96b)` : `${CROW96B_EDITIE}, ${w.bron}` },
     notitie: `CROW 96b-regelset, status: ${w.status}.${w.notitie ? ' ' + w.notitie + '.' : ''}`,
   };
 }
@@ -82,4 +82,4 @@ export function snelheidsParameters(snelheid: number): SnelheidsParameters {
   };
 }
 export const SNELHEIDSPARAMETERS_NOTITIE =
-  'Veiligheidsruimte, voorwaarschuwingsafstand en bakenafstanden komen uit de CROW 96b-regelset (src/core/crow96b.ts). Zolang een waarde de status "nog te verifiëren" heeft, is het een plaatshouder die aan de publicatie moet worden getoetst.';
+  'Veiligheidsruimte, voorwaarschuwingsafstand en bakenafstanden komen uit de CROW 96b-regelset van de app. Zolang een waarde de status "nog te verifiëren" heeft, is het een plaatshouder die aan de publicatie moet worden getoetst.';

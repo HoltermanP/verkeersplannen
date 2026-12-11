@@ -10,8 +10,16 @@ export interface ScanVoortgang { stap: string; status: 'bezig' | 'klaar' | 'fout
 const od = <T,>(waarde: T, toelichting: string): Bronwaarde<T> => ({ waarde, bron: 'open data', toelichting });
 
 /** Behoud waarden die de ingenieur handmatig heeft ingevuld. */
+/** Leeg: lege tekst, null, of een object waarvan alle velden leeg of 'onbekend' zijn (zoals de lege gemeente). */
+function isLeeg(w: unknown): boolean {
+  if (w === '' || w === null || w === undefined || w === 'onbekend') return true;
+  if (typeof w === 'object' && !Array.isArray(w)) return Object.values(w as Record<string, unknown>).every(isLeeg);
+  return false;
+}
+
+/** Een handmatig ingevulde waarde blijft staan; een lege handmatige waarde wordt door de scan gevuld. */
 function behoud<T>(oud: Bronwaarde<T> | undefined, nieuw: Bronwaarde<T>): Bronwaarde<T> {
-  return oud && oud.bron === 'handmatig' && oud.waarde !== '' ? oud : nieuw;
+  return oud && oud.bron === 'handmatig' && !isLeeg(oud.waarde) ? oud : nieuw;
 }
 
 /**

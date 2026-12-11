@@ -1,0 +1,311 @@
+{
+  "klantId": "7c9ba55c-c9a0-45a5-baaf-55e303885aac",
+  "naam": "Vervangen gasleiding Havenstraat, Naaldwijk",
+  "projectnummer": "VP-2027-001",
+  "status": "ter controle",
+  "aangemaakt": "2026-12-11T16:17:36.612Z",
+  "gewijzigd": "2026-12-11T16:22:15.655Z",
+  "opsteller": "Vector Engineering",
+  "intake": {
+    "werktypeId": "sleuf-trottoir",
+    "omschrijving": "Vervangen lagedruk-gasleiding (PE 110 mm) en 24 huisaansluitingen in het noordoostelijke trottoir",
+    "werkmethode": "Open sleuf 0,6 m breed en 1,0 m diep; uitkomende grond direct in container, geen gronddepot op straat; per werkdag ca. 15 m openen, leggen en dichten; elke avond tijdelijk bestraat",
+    "adres": "Havenstraat, Naaldwijk",
+    "positie": "trottoir",
+    "werkvakBreedte": 1.2,
+    "werkvakLengte": 95,
+    "zijde": "links",
+    "startdatum": "2027-03-08",
+    "duurWerkdagen": 10,
+    "werktijden": "dag",
+    "metersPerDag": 15,
+    "flexibiliteit": {
+      "nachtwerk": false,
+      "weekendwerk": false,
+      "inDelen": true,
+      "volledigeAfsluitingToegestaan": false,
+      "opschuiven": true
+    },
+    "bereikbaarheid": {
+      "geblokkeerdeInritten": 3,
+      "maxDuurBlokkadeUren": 4,
+      "adresVanTweeKantenBereikbaar": true
+    },
+    "materieel": "Minigraver 2,5 t, kipper 10 t (aan- en afvoer, buiten de spits), bus met aanhanger",
+    "eigenAfzetmateriaal": "Afzethekken, bakens, rijplaten voor inritten",
+    "verkeersregelaars": {
+      "beschikbaar": true,
+      "aantal": 2
+    },
+    "opdrachtgeversvoorwaarden": "Netbeheerder: werken volgens VIAG; huisaansluitingen na afstemming met bewoners.",
+    "klicMeldnummer": "",
+    "instemmingsbesluitNummer": "",
+    "opmerkingen": "Voorbeeldplan, opgesteld met de verkeersplannen-app. Aanvulling ingenieur: op de luchtfoto staan auto's langs de werkzijde op de rijbaan geparkeerd; daarom tijdelijk parkeerverbod (E1) langs het werkvak. Te bevestigen bij schouw: rijrichting(en) Havenstraat, maximumsnelheid, buslijnen."
+  },
+  "omgeving": {
+    "gemeente": {
+      "waarde": {
+        "code": "1783",
+        "naam": "Westland"
+      },
+      "bron": "open data",
+      "toelichting": "PDOK Locatieserver"
+    },
+    "provincie": {
+      "waarde": "Zuid-Holland",
+      "bron": "open data",
+      "toelichting": "PDOK Locatieserver"
+    },
+    "straatnaam": {
+      "waarde": "Havenstraat",
+      "bron": "open data",
+      "toelichting": "PDOK Locatieserver"
+    },
+    "woonplaats": {
+      "waarde": "Naaldwijk",
+      "bron": "open data",
+      "toelichting": "PDOK Locatieserver"
+    },
+    "wegbeheerder": {
+      "waarde": {
+        "soort": "G",
+        "naam": "Westland"
+      },
+      "bron": "open data",
+      "toelichting": "NWB wegvak 148291208"
+    },
+    "binnenBebouwdeKom": {
+      "waarde": true,
+      "bron": "geschat",
+      "toelichting": "266 adressen binnen 100 m (BAG); bevestig met kombord"
+    },
+    "wegcategorie": {
+      "waarde": "erftoegangsweg",
+      "bron": "geschat",
+      "toelichting": "Afgeleid uit NWB (beheerder G, frc 6); bevestigen"
+    },
+    "maxSnelheid": {
+      "waarde": 30,
+      "bron": "geschat",
+      "toelichting": "Geschat uit binnen bebouwde kom en erftoegangsweg"
+    },
+    "intensiteitMvtPerUur": {
+      "waarde": 100,
+      "bron": "geschat",
+      "toelichting": "Kental per wegcategorie (aanname); vervang door telling of NDW-meetpunt"
+    },
+    "vrachtAandeel": {
+      "waarde": 0.03,
+      "bron": "geschat",
+      "toelichting": "Kental (aanname)"
+    },
+    "fietsintensiteit": {
+      "waarde": "gemiddeld",
+      "bron": "geschat"
+    },
+    "profiel": {
+      "rijbaanBreedte": {
+        "waarde": 4.7,
+        "bron": "open data",
+        "toelichting": "BGT, gemeten in 3 doorsnede(n): kleinste breedte"
+      },
+      "rijstroken": {
+        "waarde": 1,
+        "bron": "geschat",
+        "toelichting": "Uit rijbaanbreedte"
+      },
+      "fietsvoorziening": {
+        "waarde": "geen",
+        "bron": "geschat"
+      },
+      "fietspadBreedte": {
+        "waarde": 0,
+        "bron": "geschat"
+      },
+      "trottoirBreedte": {
+        "waarde": 1.7,
+        "bron": "open data",
+        "toelichting": "BGT, gemeten in 3 doorsnede(n): werkzijde"
+      },
+      "parkeerstrookBreedte": {
+        "waarde": 0,
+        "bron": "open data",
+        "toelichting": "BGT, gemeten in 3 doorsnede(n): werkzijde"
+      },
+      "bermBreedte": {
+        "waarde": 0,
+        "bron": "open data",
+        "toelichting": "BGT, gemeten in 3 doorsnede(n): werkzijde"
+      }
+    },
+    "busroute": {
+      "waarde": false,
+      "bron": "geschat"
+    },
+    "hoofdfietsroute": {
+      "waarde": false,
+      "bron": "geschat"
+    },
+    "aanrijrouteHulpdiensten": {
+      "waarde": false,
+      "bron": "geschat"
+    },
+    "winkelgebied": {
+      "waarde": true,
+      "bron": "geschat",
+      "toelichting": "50 winkelfuncties binnen 100 m (BAG)"
+    },
+    "bushaltes": [],
+    "scholen": [],
+    "gevoeligeObjecten": [
+      {
+        "naam": "Zorgfunctie Havenstraat 35",
+        "soort": "gezondheidszorg (BAG)",
+        "afstand": 26.108395768633503,
+        "positie": [
+          4.208090135796017,
+          51.99452500553748
+        ],
+        "bron": "BAG"
+      },
+      {
+        "naam": "Zorgfunctie Emmastraat 2A",
+        "soort": "gezondheidszorg (BAG)",
+        "afstand": 144.5633265835245,
+        "positie": [
+          4.206357163318381,
+          51.99451743407884
+        ],
+        "bron": "BAG"
+      },
+      {
+        "naam": "Zorgfunctie Sint Martinusstraat 307D",
+        "soort": "gezondheidszorg (BAG)",
+        "afstand": 180.47123299347348,
+        "positie": [
+          4.210402176148737,
+          51.99556570320802
+        ],
+        "bron": "BAG"
+      }
+    ],
+    "adressenInWerkvak": 17,
+    "andereWerken": [],
+    "evenementen": [],
+    "waarschuwingen": [
+      "Woonerf in de omgeving (BGT).",
+      "Snelheid, OV, scholen en hulpdiensten (OpenStreetMap): OpenStreetMap (Overpass) niet bereikbaar"
+    ],
+    "gescandOp": "2026-12-11T16:18:25.239Z"
+  },
+  "versies": [
+    {
+      "nummer": 1,
+      "datum": "2026-12-11",
+      "omschrijving": "Eerste uitgave (voorbeeld)"
+    }
+  ],
+  "fasen": [
+    {
+      "id": "f1",
+      "naam": "1",
+      "werkvak": [
+        [
+          4.2085302,
+          51.9944041
+        ],
+        [
+          4.2087143,
+          51.9942531
+        ],
+        [
+          4.2089008,
+          51.9941031
+        ]
+      ],
+      "positie": "trottoir",
+      "zijde": "links",
+      "werkvakBreedte": 1.2,
+      "keuze": {},
+      "symbolenVergrendeld": false,
+      "symbolen": [
+        {
+          "id": "e1-f1-begin",
+          "type": "bord",
+          "code": "E1",
+          "label": "Bord RVV E1 tijdelijk parkeerverbod, onderbord \"08-03-2027 t/m 12-03-2027, begin werkvak\" (aanvulling ingenieur: langsparkeren op de rijbaan)",
+          "positie": [
+            4.208526649382032,
+            51.994424951935095
+          ],
+          "automatisch": false
+        },
+        {
+          "id": "e1-f1-einde",
+          "type": "bord",
+          "code": "E1",
+          "label": "Bord RVV E1 tijdelijk parkeerverbod, onderbord \"08-03-2027 t/m 12-03-2027, einde werkvak\" (aanvulling ingenieur: langsparkeren op de rijbaan)",
+          "positie": [
+            4.2089323895485755,
+            51.99409541105975
+          ],
+          "automatisch": false
+        }
+      ],
+      "omleiding": [],
+      "van": "2027-03-08",
+      "tot": "2027-03-12"
+    },
+    {
+      "id": "f2",
+      "naam": "2",
+      "werkvak": [
+        [
+          4.2089008,
+          51.9941031
+        ],
+        [
+          4.2090837,
+          51.9939515
+        ],
+        [
+          4.2092361,
+          51.9938199
+        ]
+      ],
+      "positie": "trottoir",
+      "zijde": "links",
+      "werkvakBreedte": 1.2,
+      "keuze": {},
+      "symbolenVergrendeld": false,
+      "symbolen": [
+        {
+          "id": "e1-f2-begin",
+          "type": "bord",
+          "code": "E1",
+          "label": "Bord RVV E1 tijdelijk parkeerverbod, onderbord \"15-03-2027 t/m 19-03-2027, begin werkvak\" (aanvulling ingenieur: langsparkeren op de rijbaan)",
+          "positie": [
+            4.208897419551998,
+            51.994123962713225
+          ],
+          "automatisch": false
+        },
+        {
+          "id": "e1-f2-einde",
+          "type": "bord",
+          "code": "E1",
+          "label": "Bord RVV E1 tijdelijk parkeerverbod, onderbord \"15-03-2027 t/m 19-03-2027, einde werkvak\" (aanvulling ingenieur: langsparkeren op de rijbaan)",
+          "positie": [
+            4.209267247803016,
+            51.99381155308169
+          ],
+          "automatisch": false
+        }
+      ],
+      "omleiding": [],
+      "van": "2027-03-15",
+      "tot": "2027-03-19"
+    }
+  ],
+  "id": "d8d23955-743c-4191-a318-d29fd4258d0b"
+}
