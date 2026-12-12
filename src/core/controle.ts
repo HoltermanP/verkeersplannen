@@ -1,5 +1,6 @@
 import { crowStatusTelling, CROW96B_EDITIE } from './crow96b';
 import { lengteWGS } from './geo';
+import { omleidingSleutel, routeRegel } from './omleiding';
 import type { Maatregelpakket } from './maatregelen';
 import type { Planningstoets } from './planning';
 import type { OpgelostProfiel, ProfielSleutel } from './profiel/types';
@@ -73,7 +74,19 @@ export function controleer(inv: ControleInvoer): Controle[] {
   if (keuze.fiets === 'F2' && o.maxSnelheid.waarde > 30) add({ id: 'fiets-meng', categorie: 'fietsers', titel: 'Fietsers mengen bij ' + o.maxSnelheid.waarde + ' km/u', status: 'waarschuwing', toelichting: 'Overweeg een tijdelijke snelheidsverlaging naar 30 km/u.' });
   // Omleiding
   const omlNodig = ['A5', 'A6'].includes(a) || keuze.fiets === 'F4';
-  if (omlNodig) add({ id: 'omleiding', categorie: 'tekening', titel: 'Omleidingsroute', status: fase.omleiding.length >= 2 ? 'ok' : 'fout', toelichting: fase.omleiding.length >= 2 ? `Omleiding getekend (${Math.round(lengteWGS(fase.omleiding))} m). Controleer vrije hoogte en breedte op de route.` : 'Maatregel vraagt een omleiding; teken de route op de kaart.' });
+  if (omlNodig) {
+    const adv = fase.omleidingAdvies;
+    const autoNodig = ['A5', 'A6'].includes(a);
+    if (fase.omleiding.length < 2) add({ id: 'omleiding', categorie: 'tekening', titel: 'Omleidingsroute', status: 'fout', toelichting: autoNodig ? 'De maatregel vraagt een omleiding. De app bepaalt de route automatisch op het tabblad Tekening; lukt dat niet, teken de route dan zelf.' : 'Maatregel vraagt een omleiding; teken de route op de kaart.' });
+    else if (!adv) add({ id: 'omleiding', categorie: 'tekening', titel: 'Omleidingsroute', status: 'ok', toelichting: `Omleiding met de hand getekend (${Math.round(lengteWGS(fase.omleiding))} m). Controleer vrije hoogte en breedte op de route.` });
+    else {
+      const verouderd = adv.sleutel !== omleidingSleutel(fase, a, o.intensiteitMvtPerUur.waarde, o.vrachtAandeel.waarde);
+      const punten = [...adv.waarschuwingen, ...new Set(adv.routes.flatMap((r) => r.aandacht))];
+      add({ id: 'omleiding', categorie: 'tekening', titel: 'Omleidingsroute', status: verouderd || punten.length ? 'waarschuwing' : 'ok',
+        toelichting: `${verouderd ? 'Werkvak, maatregel of verkeersgegevens zijn gewijzigd na de berekening: de omleiding wordt opnieuw bepaald op het tabblad Tekening. ' : ''}Automatisch bepaald: ${adv.routes.map(routeRegel).join(' ')}${punten.length ? ' Aandacht: ' + punten.join(' ') : ''}` });
+      add({ id: 'omleiding-vracht', categorie: 'tekening', titel: 'Omleiding vrachtverkeer', status: adv.vrachtApart ? 'info' : /niet gevonden|geen vrachtroute/i.test(adv.vrachtReden + adv.waarschuwingen.join(' ')) ? 'waarschuwing' : 'info', toelichting: adv.vrachtReden });
+    }
+  }
   // Borden
   const codes = new Set(fase.symbolen.filter((s) => s.type === 'bord').map((s) => s.code));
   if (a !== 'A0') add({ id: 'bord-j16', categorie: 'tekening', titel: 'Voorwaarschuwing J16', status: codes.has('J16') ? 'ok' : 'fout', toelichting: codes.has('J16') ? 'Bord J16 geplaatst.' : 'Werk op de rijbaan zonder voorwaarschuwing J16.' });
@@ -89,11 +102,11 @@ export function controleer(inv: ControleInvoer): Controle[] {
   // Procedure
   add({ id: 'loket', categorie: 'procedure', titel: 'Indienen', status: 'info', toelichting: `${p.loket.naam}${p.loket.viaMelvin ? ' (Melvin)' : ''}; aanvraagtermijn ${planning.aanvraagtermijnDagen} dagen.`, regel: herkomst(op, 'loket') });
   if (wt.graafwerk) add({ id: 'klic', categorie: 'procedure', titel: 'KLIC-melding', status: intake.klicMeldnummer ? 'ok' : 'waarschuwing', toelichting: intake.klicMeldnummer ? `Meldnummer ${intake.klicMeldnummer}.` : 'Graafwerk: KLIC-melding (WIBON) ontbreekt in de intake.' });
-  if (wt.graafwerk) add({ id: 'instemming', categorie: 'procedure', titel: 'Instemmingsbesluit (AVOI/leidingenverordening)', status: intake.instemmingsbesluitNummer ? 'ok' : 'waarschuwing', toelichting: intake.instemmingsbesluitNummer ? `Nummer ${intake.instemmingsbesluitNummer}.` : 'Bij kabels en leidingen in gemeentegrond is meestal een instemmingsbesluit nodig.' });
-  if (klant) add({ id: 'brl', categorie: 'procedure', titel: 'BRL 9101', status: klant.brl9101 ? 'ok' : 'info', toelichting: klant.brl9101 ? 'Klant is BRL 9101-gecertificeerd en mag zelf plaatsen.' : 'Klant is niet BRL 9101-gecertificeerd: plaatsing door een gecertificeerd bedrijf (bijv. verhuurder van afzetmateriaal).' });
+  if (wt.graafwerk) add({ id: 'instemming', categorie: 'procedure', titel: 'Instemmingsbesluit (AVOI/leidingenverordening)', status: intake.instemmingsbesluitNummer ? 'ok' : 'waarschuwing', toelichting: intake.instemmingsbesluitNummer ? `Nummer ${intake.instemmingsbesluitNummer}.` : 'Bij kabels en leidingen in gemeentegrond is meestal een instemmingsbesluit of vergunning nodig: voor telecom op grond van de Telecommunicatiewet (art. 5.4), voor elektriciteit, gas en water op grond van de gemeentelijke AVOI of leidingenverordening.' });
+  if (klant) add({ id: 'brl', categorie: 'procedure', titel: 'BRL 9101', status: klant.brl9101 ? 'ok' : 'info', toelichting: klant.brl9101 ? 'Klant heeft het KOMO-procescertificaat BRL 9101 (toepassen van verkeersmaatregelen). Controleer of de wegbeheerder ook eist dat de aanvrager of de tekenaar gecertificeerd is.' : 'Klant heeft geen BRL 9101-certificaat. Het is geen wettelijke plicht, maar veel wegbeheerders eisen het voor plaatsen, en sommige ook voor aanvragen of tekenen (o.a. Zuid-Holland, Tilburg, Nijmegen): schakel dan een gecertificeerd bedrijf in.' });
   if (klant && !klant.calamiteitennummer) add({ id: '247', categorie: 'gegevens', titel: '24/7 calamiteitennummer', status: 'fout', toelichting: 'Calamiteitennummer van de uitvoerder ontbreekt.' });
   if (o.bushaltes.some((h) => h.afstand <= 50) || o.busroute.waarde) add({ id: 'ov', categorie: 'procedure', titel: 'Openbaar vervoer', status: 'waarschuwing', toelichting: `Buslijn of halte bij het werk: vervoerder ${p.ovAfstemmingTermijnDagen} dagen vooraf informeren en afstemmen.`, regel: herkomst(op, 'ovAfstemmingTermijnDagen') });
-  add({ id: 'materiaal', categorie: 'procedure', titel: 'Materiaaleisen', status: 'info', toelichting: 'Bakens en kegels met klasse III-reflectie; alleen oranjerode signaalkleding (CROW WIU 2020, vanaf 1-1-2026).' });
+  add({ id: 'materiaal', categorie: 'procedure', titel: 'Materiaaleisen', status: 'info', toelichting: 'Bakens en kegels minimaal klasse III-reflectie (klasse II sinds 1-1-2026 niet meer toegestaan in een wegafzetting). Signaalkleding fluorescerend oranje-rood, NEN-EN-ISO 20471 klasse 2 of 3; verkeersregelaars dragen de wettelijke geel/oranje hes.' });
   // Gegevenskwaliteit
   const geschat = (['maxSnelheid', 'intensiteitMvtPerUur', 'binnenBebouwdeKom', 'wegcategorie'] as const).filter((k) => o[k].bron === 'geschat');
   const profielGeschat = Object.entries(o.profiel).filter(([, v]) => v.bron === 'geschat').map(([k]) => k);

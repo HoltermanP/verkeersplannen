@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   berekenRuimte, binnenTijdvakken, eindNaWerkdagen, feestdagen, genereerMaatregelen, inTerugkerendInterval,
   legeIntake, legeOmgeving, losProfielOp, naarRD, naarWGS, pasen, schoolRegio, vulSchattingenAan, waarden,
-  werkPlanUit, Lijn, naarDXF, analyseer, type Omgeving, type Project, type Fase, type LngLat,
+  werkPlanUit, Lijn, naarDXF, analyseer, bewonersbrief, bewonersbriefInhoud, type Omgeving, type Project, type Fase, type LngLat,
 } from '../src/core';
 
 const VANDAAG = '2026-12-11';
@@ -194,6 +194,13 @@ describe('volledige uitwerking', () => {
     expect(f.planning.vroegsteStart).toBe('2027-01-08');
     expect(f.planning.conflicten.some((c) => c.soort === 'aanvraagtermijn')).toBe(false);
     expect(f.materiaal.some((m) => m.omschrijving.startsWith('Verkeerslichtinstallatie'))).toBe(true);
+    const brief = bewonersbriefInhoud(project, plan, f, null, VANDAAG);
+    expect(brief.kern.map((k) => k.label)).toEqual(['Wat', 'Waar', 'Wanneer', 'Werktijden']);
+    expect(brief.gevolgen[0]).toMatchObject({ label: 'Met de auto' });
+    expect(brief.gevolgen[0].tekst).toContain('verkeerslichten');
+    expect(brief.gevolgen.at(-1)?.label).toBe('Hulpdiensten');
+    expect(brief.kaart.legenda.map((l) => l.soort)).toEqual(['werkvak']);
+    expect(bewonersbrief(project, plan, f, null, VANDAAG)).toContain('Wat merkt u ervan?');
     const dxf = naarDXF(plan.fasen);
     expect(dxf).toContain('WERKVAK');
     expect(dxf.trim().endsWith('EOF')).toBe(true);
@@ -223,5 +230,64 @@ describe('CROW 96b-regelset', () => {
   it('snelheidsparameters komen uit de regelset', () => {
     expect(sp96(50).veiligheidsruimteZijdelings).toBe(CROW96B.snelheidsklassen[1].veiligheidsruimteZijdelings.waarde);
     expect(sp96(120).taperLengte).toBe(CROW96B.snelheidsklassen[4].taperLengte.waarde);
+  });
+});
+
+import { paePerUur, verkeerslichtenMaxPae, toetsPlaneisen, planeisenTelling, PLANEISEN, PLANEISEN_BRONNEN, tekeningOpmerkingen, maatvoeringLangs, toelichting as toel } from '../src/core';
+describe('nagerekende regelset (12-12-2026)', () => {
+  it('veiligheidsruimte volgt de bebouwde kom, niet de snelheid', () => {
+    expect(sp96(60, true).veiligheidsruimteZijdelings).toBeCloseTo(1.35);
+    expect(sp96(50, false).veiligheidsruimteZijdelings).toBeCloseTo(1.6);
+    expect(sp96(50).veiligheidsruimteZijdelings).toBeCloseTo(1.35);
+  });
+  it('voorwaarschuwing uit Wijdemeren fig. 14 en 15', () => {
+    expect(sp96(30).voorwaarschuwingAfstand).toBe(50);
+    expect(sp96(50).voorwaarschuwingAfstand).toBe(100);
+  });
+  it('intensiteit in pae: vracht telt dubbel; capaciteit verkeerslichten daalt met de lengte', () => {
+    expect(paePerUur(400, 0)).toBe(400);
+    expect(paePerUur(400, 0.25)).toBe(500);
+    expect(verkeerslichtenMaxPae(25)).toBe(1100);
+    expect(verkeerslichtenMaxPae(60)).toBe(900);
+  });
+});
+
+describe('indieningseisen verkeersplan', () => {
+  const project = (naam: string, nummer: string, opsteller: string): Project => ({
+    id: 'p', klantId: null, naam, projectnummer: nummer, status: 'intake', aangemaakt: VANDAAG, gewijzigd: VANDAAG, opsteller,
+    intake: { ...legeIntake('huisaansluiting-trottoir', VANDAAG), startdatum: '2027-03-01', omschrijving: 'Aansluiting leggen.' },
+    omgeving: vulSchattingenAan({ ...legeOmgeving(), straatnaam: { waarde: 'Dorpsstraat', bron: 'open data' } }),
+    fasen: [{ id: 'f', naam: '1', werkvak: [[5.9, 52.9], [5.9003, 52.9]], positie: 'rijbaan', zijde: 'rechts', werkvakBreedte: 1.5, keuze: {}, symbolenVergrendeld: false, symbolen: [], omleiding: [] }],
+    versies: [],
+  });
+  it('elke eis heeft bronnen die bestaan en een oordeel', () => {
+    for (const x of PLANEISEN) { expect(x.bronnen.length).toBeGreaterThan(0); for (const b of x.bronnen) expect(PLANEISEN_BRONNEN[b]).toBeTruthy(); }
+    const p = project('Test', 'P-1', 'Ingenieur');
+    const plan = werkPlanUit(p, null, {}, VANDAAG);
+    const toets = toetsPlaneisen(p, null, plan, plan.fasen[0], { ondergrond: 'bgt' });
+    expect(toets.length).toBe(PLANEISEN.length);
+    expect(toets.every((x) => x.toelichting.length > 0)).toBe(true);
+  });
+  it('meldt ontbrekende gegevens en keurt een compleet plan niet af', () => {
+    const leeg = project('Test', '', '');
+    const planLeeg = werkPlanUit(leeg, null, {}, VANDAAG);
+    const t1 = toetsPlaneisen(leeg, null, planLeeg, planLeeg.fasen[0]);
+    expect(t1.find((x) => x.eis.id === 't-tekenhoofd')?.status).toBe('ontbreekt');
+    expect(t1.find((x) => x.eis.id === 'a-247')?.status).toBe('ontbreekt');
+    const klant = { id: 'k', bedrijf: 'Aannemer BV', contactpersoon: 'J. Jansen', telefoon: '010-1234567', calamiteitennummer: '06-12345678', email: 'info@example.nl', brl9101: true };
+    const zonderRoute = project('Test', 'P-1', 'Ingenieur');
+    const planZonder = werkPlanUit(zonderRoute, klant, {}, VANDAAG);
+    // deze situatie vraagt een omleiding: zonder getekende route is alleen dát een ontbrekende eis
+    expect(toetsPlaneisen(zonderRoute, klant, planZonder, planZonder.fasen[0]).filter((x) => x.status === 'ontbreekt').map((x) => x.eis.id)).toEqual(['t-omleiding']);
+    const vol = { ...zonderRoute, fasen: [{ ...zonderRoute.fasen[0], omleiding: [[5.9, 52.9], [5.9, 52.901], [5.9003, 52.901]] as LngLat[] }] };
+    const plan = werkPlanUit(vol, klant, {}, VANDAAG);
+    const t2 = toetsPlaneisen(vol, klant, plan, plan.fasen[0], { ondergrond: 'bgt' });
+    expect(t2.filter((x) => x.status === 'ontbreekt').map((x) => x.eis.id)).toEqual([]);
+    expect(t2.find((x) => x.eis.id === 't-tekenhoofd')?.status).toBe('voldaan');
+    expect(toetsPlaneisen(vol, klant, plan, plan.fasen[0], { ondergrond: 'luchtfoto' }).find((x) => x.eis.id === 't-ondergrond')?.status).toBe('handmatig');
+    expect(planeisenTelling(t2).totaal).toBe(PLANEISEN.length);
+    expect(tekeningOpmerkingen(plan, plan.fasen[0]).join(' ')).toContain('afdekken');
+    expect(maatvoeringLangs(plan, plan.fasen[0])[0]).toContain('Lengte werkvak');
+    expect(toel(vol, plan, plan.fasen[0], klant).map((s) => s.kop)).toEqual(expect.arrayContaining(['Contact, communicatie en afstemming', 'Uitvoering, toezicht en wijzigingen']));
   });
 });

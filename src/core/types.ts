@@ -177,7 +177,39 @@ export interface Fase {
   /** Symbolen niet automatisch opnieuw plaatsen na wijzigingen (handmatig bewerkt). */
   symbolenVergrendeld: boolean;
   symbolen: Symbool[];
-  omleiding: LngLat[]; // handmatig getekende omleidingsroute
+  /** Hoofdroute van de omleiding: automatisch bepaald (zie omleidingAdvies) of met de hand getekend. */
+  omleiding: LngLat[];
+  /** Uitkomst van de automatische routeberekening; ontbreekt bij een handgetekende omleiding. */
+  omleidingAdvies?: OmleidingAdvies;
+  /** Bij afsluiting van één richting: welke richting wordt omgeleid (heen = tekenrichting van het werkvak). */
+  omleidingRichting?: 'heen' | 'terug';
+}
+
+export interface Omleidingsroute {
+  /** 'overig' = alle verkeer behalve vracht, als vracht een eigen route heeft. */
+  doelgroep: 'alle' | 'overig' | 'vracht';
+  /** heen = in de tekenrichting van het werkvak. */
+  richting: 'beide' | 'heen' | 'terug';
+  richtingTekst: string;
+  lijn: LngLat[];
+  lengte: number; // meter
+  /** Extra afstand ten opzichte van de afgesloten route (meter). */
+  omrijden: number;
+  stappen: { straat: string; wegtype: string; lengte: number }[];
+  beslispunten: number;
+  aandacht: string[];
+}
+
+export interface OmleidingAdvies {
+  /** Kenmerk van de invoer (werkvak, maatregel, intensiteit) waarop de route is berekend. */
+  sleutel: string;
+  berekendOp: string;
+  bron: string;
+  routes: Omleidingsroute[];
+  vrachtApart: boolean;
+  vrachtReden: string;
+  uitgangspunten: string[];
+  waarschuwingen: string[];
 }
 
 export interface ProjectVersie {

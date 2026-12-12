@@ -1,4 +1,5 @@
 import { naarRD } from './geo';
+import { omleidingLijnen } from './omleiding';
 import { symboolOmschrijving } from './symbolen';
 import type { FaseUitwerking } from './plan';
 
@@ -6,7 +7,7 @@ import type { FaseUitwerking } from './plan';
 export function naarDXF(fasen: FaseUitwerking[]): string {
   const out: string[] = [];
   const g = (code: number, v: string | number) => out.push(String(code), String(v));
-  const lagen = ['WERKVAK', 'OMLEIDING', 'BORDEN', 'BAKENS', 'AFZETTING', 'OVERIG', 'TEKST'];
+  const lagen = ['WERKVAK', 'OMLEIDING', 'BORDEN', 'BAKENS', 'AFZETTING', 'OVERIG', 'TEKST', 'OMLEIDING_VRACHT'];
   g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$INSUNITS'); g(70, 6); g(0, 'ENDSEC');
   g(0, 'SECTION'); g(2, 'TABLES'); g(0, 'TABLE'); g(2, 'LAYER'); g(70, lagen.length);
   lagen.forEach((l, i) => { g(0, 'LAYER'); g(2, l); g(70, 0); g(62, i + 1); g(6, 'CONTINUOUS'); });
@@ -26,7 +27,9 @@ export function naarDXF(fasen: FaseUitwerking[]): string {
       polyline('WERKVAK', pts);
       tekst('TEKST', pts[0], `Werkvak ${f.fase.naam} (${f.fase.werkvakBreedte} m)`);
     }
-    if (f.fase.omleiding.length >= 2) polyline('OMLEIDING', f.fase.omleiding.map(naarRD));
+    const oml = omleidingLijnen(f.fase);
+    for (const l of oml.alle) polyline('OMLEIDING', l.map(naarRD));
+    for (const l of oml.vracht) polyline('OMLEIDING_VRACHT', l.map(naarRD));
     for (const s of f.symbolen) {
       const p = naarRD(s.positie);
       const laag = s.type === 'bord' ? 'BORDEN' : s.type === 'baken' ? 'BAKENS' : ['afzethek', 'schrikhek', 'barrier'].includes(s.type) ? 'AFZETTING' : 'OVERIG';

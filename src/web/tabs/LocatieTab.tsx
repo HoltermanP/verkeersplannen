@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { lengteWGS, type Fase, type LngLat, type Werkpositie } from '../../core';
+import { lengteWGS, omleidingLijnen, type Fase, type LngLat, type Werkpositie } from '../../core';
 import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
 import { nieuweFase } from '../paginas/Projecten';
 import type { TabProps } from '../paginas/ProjectPagina';
@@ -50,7 +50,8 @@ export function LocatieTab({ project, wijzig, plan, fase, setFase }: TabProps) {
           hoogte="calc(100vh - 300px)"
           start={start}
           werkvakken={project.fasen.map((x, i) => ({ id: x.id, naam: x.naam, lijn: x.werkvak, breedte: x.werkvakBreedte, actief: i === fase }))}
-          omleidingen={project.fasen.map((x) => x.omleiding)}
+          omleidingen={project.fasen.flatMap((x) => omleidingLijnen(x).alle)}
+          omleidingenVracht={project.fasen.flatMap((x) => omleidingLijnen(x).vracht)}
           punten={[...(project.omgeving?.bushaltes ?? []), ...(project.omgeving?.scholen ?? []), ...(project.omgeving?.gevoeligeObjecten ?? [])]}
           tekenen={tekenen}
           onTekenKlaar={(_d, pts: LngLat[]) => { zetFase({ werkvak: pts }); setTekenen(null); }}

@@ -119,25 +119,47 @@ app.post<{ Body: { query: string } }>('/api/osm', async (req, rep) => {
   if (!q.startsWith('[out:json]') || q.length > 4000) return rep.code(400).send({ fout: 'Ongeldige query' });
   const hit = osmCache.get(q);
   if (hit && Date.now() - hit.t < 6 * 3600_000) return hit.data;
-  const bronnen = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-  let laatsteFout = '';
-  for (const url of bronnen) {
+  // Openbare Overpass-servers zijn geregeld overbelast of uit de lucht. Daarom gestaffeld meerdere proberen:
+  // elke 6 s start de volgende, het eerste geldige antwoord wint en de rest wordt afgebroken.
+  const bronnen = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.openstreetmap.fr/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+  ];
+  const stop = new AbortController();
+  const fouten: string[] = [];
+  const vraag = async (url: string, wacht: number) => {
     try {
+      await new Promise<void>((klaar, mis) => {
+        const t = setTimeout(klaar, wacht);
+        stop.signal.addEventListener('abort', () => { clearTimeout(t); mis(new Error('afgebroken')); }, { once: true });
+      });
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'verkeersplannen-app/0.1 (intern ingenieurswerk)' },
         body: 'data=' + encodeURIComponent(q),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.any([stop.signal, AbortSignal.timeout(wacht + 45_000)]),
       });
-      if (!res.ok) { laatsteFout = `${url}: HTTP ${res.status}`; continue; }
-      const data = await res.json();
-      osmCache.set(q, { t: Date.now(), data });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // een storing komt soms als HTML met status 200: alleen echte Overpass-JSON telt
+      const data = JSON.parse(await res.text()) as { elements?: unknown };
+      if (!Array.isArray(data.elements)) throw new Error('antwoord zonder elements');
       return data;
     } catch (e) {
-      laatsteFout = `${url}: ${(e as Error).message}`;
+      const m = (e as Error).message;
+      if (m !== 'afgebroken' && !stop.signal.aborted) fouten.push(`${new URL(url).host}: ${m.startsWith('Unexpected token') ? 'geen JSON (storing)' : m}`);
+      throw e;
     }
+  };
+  try {
+    const data = await Promise.any(bronnen.map((url, i) => vraag(url, i * 6000)));
+    stop.abort();
+    osmCache.set(q, { t: Date.now(), data });
+    return data;
+  } catch {
+    return rep.code(502).send({ fout: `OpenStreetMap (Overpass) niet bereikbaar: ${fouten.join('; ')}. Probeer het later opnieuw of vul snelheid, OV en scholen handmatig in.` });
   }
-  return rep.code(502).send({ fout: 'OpenStreetMap (Overpass) niet bereikbaar', detail: laatsteFout });
 });
 
 // ---------- Webapp (productie) ----------

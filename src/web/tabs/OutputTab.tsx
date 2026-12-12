@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { aanvraaggegevens, bewonersbrief, naarDXF, samenvatting, type ProjectStatus } from '../../core';
+import { aanvraaggegevens, bewonersbrief, naarDXF, planeisenTelling, samenvatting, toetsPlaneisen, type ProjectStatus } from '../../core';
 import { api } from '../api';
 import type { TabProps } from '../paginas/ProjectPagina';
 import { download, maakBewonersbriefPdf, maakVerkeersplanPdf } from '../pdf';
 import type { Ondergrond } from '../pdok';
 import { Melding, Veld } from '../ui';
 
+const volgordeStatus = (s: string) => ['ontbreekt', 'handmatig', 'voldaan', 'n.v.t.'].indexOf(s);
 const STATUSSEN: ProjectStatus[] = ['intake', 'in uitwerking', 'ter controle', 'ingediend', 'goedgekeurd', 'afgekeurd', 'uitgevoerd'];
 
 export function OutputTab({ project, wijzig, plan, klant }: TabProps) {
@@ -18,6 +19,9 @@ export function OutputTab({ project, wijzig, plan, klant }: TabProps) {
   useEffect(() => { api.historie(project.id).then(setHistorie).catch(() => {}); }, [project.id]);
   const bestandsnaam = (ext: string, extra = '') => `${project.projectnummer || 'verkeersplan'}${extra}_v${project.versies.at(-1)?.nummer ?? 1}.${ext}`;
   const totaal = plan.fasen.map((f) => samenvatting(f.controles)).reduce((a, b) => ({ fout: a.fout + b.fout, waarschuwing: a.waarschuwing + b.waarschuwing, ok: a.ok + b.ok, info: 0 }), { fout: 0, waarschuwing: 0, ok: 0, info: 0 });
+
+  const eisen = plan.fasen.map((f) => ({ fase: f.fase.naam, toets: toetsPlaneisen(project, klant, plan, f, { ondergrond }) }));
+  const eisenTotaal = eisen.map((x) => planeisenTelling(x.toets)).reduce((a, b) => ({ ontbreekt: a.ontbreekt + b.ontbreekt, handmatig: a.handmatig + b.handmatig }), { ontbreekt: 0, handmatig: 0 });
 
   async function doe(naam: string, f: () => Promise<void>) {
     setBezig(naam); setFout('');
@@ -33,12 +37,27 @@ export function OutputTab({ project, wijzig, plan, klant }: TabProps) {
         {fout && <Melding soort="fout">{fout}</Melding>}
         <div className="kaartje">
           <h3>Verkeersplan (PDF)</h3>
-          <p className="hint">Voorblad, bestaande situatie, maatregeltekening per fase (A3), omleidingstekening, toelichting, toets aan eisen, planning, stakeholders, materiaallijst, checklist en aanvraaggegevens.</p>
+          <p className="hint">Voorblad, bestaande situatie, maatregeltekening per fase (A3, met dwarsprofiel, maatvoering, opmerkingen en akkoordvak), omleidingstekening, toelichting, toets aan eisen en aan indieningseisen, planning, stakeholders, materiaallijst, checklist en aanvraaggegevens.</p>
           <div className="rij">
             <Veld label="Ondergrond tekening"><select value={ondergrond} onChange={(e) => setOndergrond(e.target.value as Ondergrond)}><option value="bgt">BGT</option><option value="luchtfoto">Luchtfoto</option><option value="grijs">Kaart grijs</option><option value="brt">Kaart</option></select></Veld>
             <label><input type="checkbox" checked={metBestaand} onChange={(e) => setMetBestaand(e.target.checked)} /> Met bestaande situatie</label>
             <button className="primair" disabled={!!bezig} onClick={() => doe('PDF', async () => download(await maakVerkeersplanPdf(project, klant, plan, { ondergrond, metBestaand }), bestandsnaam('pdf')))}>{bezig === 'PDF' ? 'PDF maken (kaarten laden)...' : 'Download verkeersplan'}</button>
           </div>
+        </div>
+        <div className="kaartje">
+          <h3>Indieningseisen van wegbeheerders</h3>
+          <p className="hint">Wat gemeenten en provincies in hun openbare richtlijnen eisen van tekening en aanvraag (17 richtlijnen, strengste formulering). De eisen van de eigen wegbeheerder gaan voor; de bronnen staan op de pagina Over.</p>
+          {eisenTotaal.ontbreekt > 0 ? <Melding soort="fout">{eisenTotaal.ontbreekt} eis(en) waaraan het plan nog niet voldoet; {eisenTotaal.handmatig} zelf na te gaan.</Melding>
+            : <Melding soort="ok">Het plan voldoet aan alle eisen die de app kan toetsen; {eisenTotaal.handmatig} punt(en) moet je zelf nagaan.</Melding>}
+          {eisen.map((x) => (
+            <details key={x.fase} open={x.toets.some((t) => t.status === 'ontbreekt')}>
+              <summary>Fase {x.fase}: {planeisenTelling(x.toets).ontbreekt} ontbreekt, {planeisenTelling(x.toets).handmatig} handmatig, {planeisenTelling(x.toets).voldaan} voldaan</summary>
+              <table className="lijst"><thead><tr><th>Eis</th><th>Status</th><th>Toelichting</th></tr></thead>
+                <tbody>{[...x.toets].sort((a, b) => volgordeStatus(a.status) - volgordeStatus(b.status)).map((t) => (
+                  <tr key={t.eis.id}><td title={`${t.eis.eis} (${t.eis.bronnen.length} bronnen)`}>{t.eis.onderdeel === 'tekening' ? 'Tekening' : 'Aanvraag'}: {t.eis.titel}</td><td><b>{t.status}</b></td><td>{t.toelichting}</td></tr>
+                ))}</tbody></table>
+            </details>
+          ))}
         </div>
         <div className="kaartje">
           <h3>Overige uitvoer</h3>
@@ -50,7 +69,8 @@ export function OutputTab({ project, wijzig, plan, klant }: TabProps) {
             <button onClick={() => download(new Blob([JSON.stringify(aanvraaggegevens(project, plan, klant), null, 2)], { type: 'application/json' }), bestandsnaam('json', '_aanvraag'))}>Aanvraaggegevens (JSON)</button>
             <button onClick={() => download(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }), bestandsnaam('json', '_project'))}>Projectbestand (JSON)</button>
           </div>
-          <h4>Bewonersbrief (tekst)</h4>
+          <p className="hint">De bewonersbrief (PDF) bevat een kader met wat, waar en wanneer, een kaart van de locatie met het werkvak, de afsluiting en de omleidingsroute, en de gevolgen per vervoerwijze. Past de kaart niet op het eerste blad, dan staat hij groot op pagina 2.</p>
+          <h4>Bewonersbrief (tekst, voor e-mail)</h4>
           {plan.fasen[0] && <textarea className="brief" readOnly value={bewonersbrief(project, plan, plan.fasen[0], klant)} />}
         </div>
       </section>

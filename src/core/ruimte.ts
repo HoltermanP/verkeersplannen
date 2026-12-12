@@ -40,7 +40,8 @@ export function berekenRuimte(
 ): RuimteResultaat {
   const p = omg.profiel;
   const snelheid = omg.maxSnelheid.waarde;
-  const vr = snelheidsParameters(snelheid).veiligheidsruimteZijdelings;
+  const binnenKom = omg.binnenBebouwdeKom.waarde;
+  const vr = snelheidsParameters(snelheid, binnenKom).veiligheidsruimteZijdelings;
   const stappen: string[] = [];
   const voorziening = p.fietsvoorziening.waarde;
   const vrijliggend = voorziening === 'vrijliggend fietspad';
@@ -74,7 +75,7 @@ export function berekenRuimte(
   if (werkInRijbaan) {
     const extra = fase.zijde === 'midden' ? 2 * vr : vr;
     inname.rijbaan += extra;
-    stappen.push(`Veiligheidsruimte ${r1(vr)} m (${snelheid} km/u)${fase.zijde === 'midden' ? ' aan beide zijden' : ''} op de rijbaan.`);
+    stappen.push(`Veiligheidsruimte ${r1(vr)} m (${binnenKom ? 'binnen' : 'buiten'} de bebouwde kom)${fase.zijde === 'midden' ? ' aan beide zijden' : ''} op de rijbaan.`);
   } else {
     // afstand van werkvakrand tot rijbaanrand = resterende breedte van de stroken tussen werkvak en rijbaan
     let afstand = 0;

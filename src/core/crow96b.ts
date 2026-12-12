@@ -13,11 +13,19 @@
  * Bewust niet gebruikt: de CROW Kennisbank zelf (CROW staat gebruik van de content voor AI-doeleinden niet toe)
  * en kopieën van CROW-pagina's op sites van derden.
  *
+ * Nagerekend op 12-12-2026: alle openbare bronnen opnieuw geopend en elk getal met citaat en pagina gecontroleerd.
+ * Uitkomst: voor voorwaarschuwing (deels), invoeglengte, rijbaanbreedte bij tweerichtingsverkeer, breedte van een
+ * tijdelijk fietspad en fietsers mengen met autoverkeer publiceert geen enkele wegbeheerder een getal; ze verwijzen
+ * door naar 96b. Die waarden blijven plaatshouder tot de publicatie er is.
+ *
  * Invullen na ontvangst van de publicatie: zet waarde, bron en status per regel.
  * Deze inhoud valt onder de CROW-licentie en hoort alleen in de privérepository.
  */
 
 export const CROW96B_EDITIE = 'CROW-publicatie 96b, Werk in uitvoering (2020)';
+/** Stand van de editie volgens openbare berichten van CROW (geraadpleegd 12-12-2026). */
+export const CROW96B_EDITIE_STATUS =
+  'Editie 2020 is de geldende editie. CROW publiceerde op 9-10-2024 aanvullingen en correcties en werkt sinds mei 2025 aan een herziening van 96a/96b; een nieuwe editie is nog niet verschenen (stand 12-12-2026).';
 
 export type CrowStatus = 'nog te verifiëren' | 'openbare bron' | 'geverifieerd' | 'aanname';
 
@@ -32,17 +40,24 @@ const tv = <T>(waarde: T, bron: string, notitie?: string): CrowWaarde<T> => ({ w
 const ob = <T>(waarde: T, bron: string, notitie?: string): CrowWaarde<T> => ({ waarde, bron, status: 'openbare bron', notitie });
 const IN_TE_VULLEN = '96b, paragraaf/tabel in te vullen';
 
-/** Openbare handboeken die naar 96b verwijzen en waaruit waarden zijn overgenomen (geraadpleegd 11-12-2026). */
+/** Openbare handboeken die naar 96b verwijzen en waaruit waarden zijn overgenomen (geraadpleegd 11-12-2026, nagerekend 12-12-2026). */
 export const OPENBARE_BRONNEN = {
   wijdemeren: { titel: 'Gemeente Wijdemeren, Veilig werken langs de weg, Handboek tijdelijke verkeersmaatregelen (dec. 2023)', url: 'https://www.wijdemeren.nl/nl/Leefomgeving/Handboek-veilig-werken-aan-de-weg/Handboek-veilig-werken-aan-de-weg.pdf' },
   amersfoort: { titel: 'Gemeente Amersfoort, Handboek inrichting openbare ruimte, bijlage 3 Verkeersmaatregelen (25-6-2019)', url: 'https://www.amersfoort.nl/sites/default/files/Bijlage%203%20Verkeersmaatregelen%20-%20handboek%20inrichting%20openbare%20ruimte%20gemeente%20Amersfoort%2025%20juni%202019%20(pdf%20426%20kB)_1.pdf' },
   zwijndrecht: { titel: 'Gemeente Zwijndrecht, Nadere regels tijdelijke verkeersmaatregelen 2025 (CVDR745799, 24-10-2025)', url: 'https://lokaleregelgeving.overheid.nl/CVDR745799/1' },
   aalsmeer: { titel: 'Gemeente Aalsmeer, Algemene Richtlijn Tijdelijke Verkeersmaatregelen (nov. 2024)', url: 'https://www.aalsmeer.nl/sites/aalsmeer/files/2024-09/ARTV_Algemene%20richtlijn%20tijdelijke%20verkeersmaatregelen-Aalsmeer.pdf' },
   groningen: { titel: 'Gemeente Groningen, Richtlijn tijdelijke verkeersmaatregelen bij wegwerkzaamheden en evenementen (2026)', url: 'https://gemeente.groningen.nl/file/richtlijn-tijdelijke-verkeersmaatregelen-bij-wegwerkzaamheden-en-evenementen' },
-  westland: { titel: 'Gemeente Westland, Richtlijn verkeersmaatregelen 2.0 (gmb-2024-521755)', url: 'https://zoek.officielebekendmakingen.nl/gmb-2024-521755.pdf' },
+  westland: { titel: 'Gemeente Westland, Richtlijn voor verkeersmaatregelen bij wegwerkzaamheden en evenementen op gemeentelijke wegen 2.0 (gmb-2024-521755)', url: 'https://zoek.officielebekendmakingen.nl/gmb-2024-521755.pdf' },
   westbetuwe: { titel: 'Gemeente West Betuwe, Richtlijnen tijdelijke verkeersmaatregelen (CVDR719741, 16-5-2024)', url: 'https://lokaleregelgeving.overheid.nl/CVDR719741/1' },
-  hoekschewaard: { titel: 'Gemeente Hoeksche Waard, Voorwaarden TVM bij wegwerkzaamheden (2024)', url: 'https://www.gemeentehw.nl/wp-content/uploads/2024/02/TVM-voorwaarden-wegwerkzaamheden.pdf' },
-  middendrenthe: { titel: 'Gemeente Midden-Drenthe, Handboek (Gemeenteblad 2026, 3930)', url: 'https://zoek.officielebekendmakingen.nl/gmb-2026-3930.pdf' },
+  hoekschewaard: { titel: 'Gemeente Hoeksche Waard, Voorwaarden TVM bij wegwerkzaamheden (ongedateerd, online sinds 2024)', url: 'https://www.gemeentehw.nl/wp-content/uploads/2024/02/TVM-voorwaarden-wegwerkzaamheden.pdf' },
+  middendrenthe: { titel: 'Gemeente Midden-Drenthe, Handboek kabels en leidingen (Gemeenteblad 2026, 3930)', url: 'https://zoek.officielebekendmakingen.nl/gmb-2026-3930.pdf' },
+  lansingerland: { titel: 'Gemeente Lansingerland, Handleiding Tijdelijke verkeersmaatregelen (maart 2015, gebaseerd op 96b-editie 2014)', url: 'https://www.tenderned.nl/papi/tenderned-rs-tns/v2/publicaties/422013/documenten/14092907/content' },
+  zuidhollandKeuzehulp: { titel: 'Provincie Zuid-Holland, Handleiding keuzehulp werkbare uren (19-7-2022)', url: 'https://keuzehulpverkeersmaatregelen.zuid-holland.nl/handleiding_pdf' },
+  gorinchem: { titel: 'Gemeente Gorinchem, Handboek tijdelijke verkeersmaatregelen (Gemeenteblad 2024, 256963)', url: 'https://zoek.officielebekendmakingen.nl/gmb-2024-256963.pdf' },
+  denhaag: { titel: 'Gemeente Den Haag, Haagse richtlijn voor tijdelijke verkeersmaatregelen (januari 2024)', url: 'https://bereikbarestad.denhaag.nl/wp-content//uploads/2024/01/231950_DSB_Haagse_Richtlijnen_Tijdelijke_Verkeersmaatregelen2024.pdf' },
+  nijmegen: { titel: 'Gemeente Nijmegen, Richtlijn verkeersmaatregelen (v1.3, 17-2-2025)', url: 'https://www.tenderned.nl/papi/tenderned-rs-tns/v2/publicaties/424475/documenten/14193228/content' },
+  limburg: { titel: 'Provincie Limburg, Algemene voorschriften werkzaamheden (augustus 2026)', url: 'https://www.limburg.nl/publish/pages/2483/algemene_voorschriften_werkzaamheden_provinicie_limburg_versie_augustus_2026.pdf' },
+  brandweer: { titel: 'Brandweer Nederland, Handreiking Bluswatervoorziening en Bereikbaarheid 2019', url: 'https://repository.officiele-overheidspublicaties.nl/externebijlagen/exb-2020-68458/1/bijlage/exb-2020-68458.pdf' },
 } as const;
 const B = OPENBARE_BRONNEN;
 
@@ -57,58 +72,73 @@ export interface SnelheidsKlasse {
 }
 
 /*
- * Veiligheidsruimte zijdelings = vrije ruimte tussen afzetting en werkruimte (0,60 m bij open scheiding)
- * + breedte langsafzetting met bakens (0,50 m) + obstakelvrees (0,25 m binnen de kom, 0,50 m buiten de kom).
- * Bron: Wijdemeren p. 5. Binnen de kom gelezen als ≤50 km/u. Bij een gesloten scheiding (hekken, barrier)
- * kan de vrije ruimte vervallen; de app rekent met de open scheiding (strengste).
- * Bakenafstand langs het werkvak: Wijdemeren p. 4 geeft een bandbreedte; de kleinste (strengste) is gekozen.
- * Bakenafstand in invoeging: Amersfoort p. 74, ca. 1,50 m bij verleggingen en versmallingen (strenger dan de app had).
+ * Veiligheidsruimte zijdelings = vrije ruimte tussen afzetting en werkruimte (0,60 m, altijd)
+ * + breedte langsafzetting (0,50 m) + obstakelvrees (0,25 m binnen de bebouwde kom, 0,50 m erbuiten).
+ * Bron: Wijdemeren p. 5; dezelfde tekst staat in Lansingerland p. 5 (zelfde herkomst, dus geen onafhankelijke tweede bron).
+ * De bron noemt alleen de 0,60 m "veiligheidsruimte"; de optelsom is een keuze van de app. De obstakelvrees hangt in de bron
+ * aan de bebouwde kom, niet aan de snelheid: geef waar mogelijk binnen/buiten de kom mee aan snelheidsKlasse-gebruikers
+ * (zie veiligheidsruimteZijdelings()). Zonder die informatie rekent de app ≤50 km/u als binnen de kom.
+ * Bakenafstand langs het werkvak: de tabel (Wijdemeren p. 4, Lansingerland p. 5) gaat over verkeerskegels, is een indicatie
+ * en hangt aan de snelheid van het passerende verkeer; de kleinste waarde van de bandbreedte is gekozen.
+ * Bakenafstand in invoeging: Amersfoort p. 74, ca. 1,50 m. Dat is een Amersfoortse eis "aanvullend c.q. in afwijking van" 96b (2019).
+ * Voorwaarschuwing: afgelezen uit de figuren 14 en 15 van Wijdemeren (zelf bekeken op 12-12-2026).
  */
-const VR_BINNEN = 0.6 + 0.5 + 0.25;
-const VR_BUITEN = 0.6 + 0.5 + 0.5;
-const vrNotitie = (kom: string) => `0,60 m vrije ruimte + 0,50 m afzetting + ${kom} obstakelvrees; bij gesloten scheiding kan de vrije ruimte vervallen.`;
-const klasse = (totEnMet: number, vr: number, binnen: boolean, vw: number, bl: number, blBand: string, tl: number): SnelheidsKlasse => ({
+export const VEILIGHEIDSRUIMTE = { vrijeRuimte: 0.6, afzetting: 0.5, obstakelvreesBinnenKom: 0.25, obstakelvreesBuitenKom: 0.5 };
+const VR_BINNEN = VEILIGHEIDSRUIMTE.vrijeRuimte + VEILIGHEIDSRUIMTE.afzetting + VEILIGHEIDSRUIMTE.obstakelvreesBinnenKom;
+const VR_BUITEN = VEILIGHEIDSRUIMTE.vrijeRuimte + VEILIGHEIDSRUIMTE.afzetting + VEILIGHEIDSRUIMTE.obstakelvreesBuitenKom;
+/** Veiligheidsruimte naar ligging binnen of buiten de bebouwde kom (zo staat het in de bron). */
+export const veiligheidsruimteZijdelings = (binnenBebouwdeKom: boolean) => (binnenBebouwdeKom ? VR_BINNEN : VR_BUITEN);
+const vrNotitie = (kom: string) => `0,60 m vrije ruimte (altijd) + 0,50 m afzetting + ${kom} obstakelvrees. De optelsom is een keuze van de app; de bron koppelt de obstakelvrees aan de bebouwde kom, niet aan de snelheid.`;
+const klasse = (totEnMet: number, vr: number, binnen: boolean, vw: CrowWaarde<number>, bl: number, blBand: string, tl: number): SnelheidsKlasse => ({
   totEnMet,
   veiligheidsruimteZijdelings: ob(vr, `${B.wijdemeren.titel}, p. 5`, vrNotitie(binnen ? '0,25 m (binnen de kom)' : '0,50 m (buiten de kom)')),
-  voorwaarschuwingAfstand: tv(vw, IN_TE_VULLEN, 'Geen openbare bron gevonden; plaatshouder van de app.'),
-  bakenAfstandLangs: ob(bl, `${B.wijdemeren.titel}, p. 4`, `Bandbreedte ${blBand} m; kleinste waarde gekozen. Amersfoort p. 74 noemt max. ca. 5 à 6 m voor overige afzettingen.`),
-  bakenAfstandInvoeging: ob(1.5, `${B.amersfoort.titel}, p. 74`, 'Ca. 1,50 m bij rijstrookverleggingen, versmallingen en verbredingen.'),
-  taperLengte: tv(tl, IN_TE_VULLEN, 'Geen openbare bron gevonden; plaatshouder van de app.'),
+  voorwaarschuwingAfstand: vw,
+  bakenAfstandLangs: ob(bl, `${B.wijdemeren.titel}, p. 4`, `Bandbreedte ${blBand} m; kleinste waarde gekozen. De tabel is een indicatie voor verkeerskegels bij de snelheid van het passerende verkeer (fietsers 2-3 m). Amersfoort p. 74 noemt max. ca. 5 à 6 m voor overige langsafzettingen.`),
+  bakenAfstandInvoeging: ob(1.5, `${B.amersfoort.titel}, p. 74`, 'Ca. 1,50 m bij rijstrookverleggingen, versmallingen en verbredingen. Amersfoortse eis, aanvullend op of afwijkend van 96b.'),
+  taperLengte: tv(tl, IN_TE_VULLEN, 'Geen openbare bron gevonden (ook niet na de tweede zoekronde van 12-12-2026); plaatshouder van de app. Wijdemeren geeft wel een bufferlengte vóór/na de werkruimte: 10 m/5 m, bij 80 km/u 30 m/15 m.'),
 });
+const VW_GEEN = 'Geen openbare bron met een afstand per snelheid. De Uitvoeringsvoorschriften BABW geven voor J16 geen afstand, alleen de afronding van onderborden (10 m onder 100 m, 50 m tot 300 m, daarboven 100 m).';
 
 export const CROW96B = {
   snelheidsklassen: [
-    klasse(30, VR_BINNEN, true, 30, 3, '3-5', 10),
-    klasse(50, VR_BINNEN, true, 50, 5, '5-8', 20),
-    klasse(60, VR_BUITEN, false, 100, 8, '8-10', 40),
-    klasse(80, VR_BUITEN, false, 150, 10, '10-12', 80),
-    klasse(Infinity, VR_BUITEN, false, 300, 10, '10-12 (80 km/u, hoogste klasse in de bron)', 150),
+    klasse(30, VR_BINNEN, true, ob(50, `${B.wijdemeren.titel}, figuur 14 (p. 37)`, 'Toegangswegen: J16 met snelheidsbord op 50 m vóór het werkvak; einde-bord 30-50 m erna. Afgelezen uit de figuur. Afwijking: de app had 30 m.'), 3, '3-5', 10),
+    klasse(50, VR_BINNEN, true, ob(100, `${B.wijdemeren.titel}, figuur 15 (p. 38)`, '50 km/u-wegen: twee bordposities van elk 50 m (vooraankondiging op 100 m, J16 met snelheidsbord op 50 m). Afgelezen uit de figuur. Afwijking: de app had 50 m.'), 5, '5-8', 20),
+    klasse(60, VR_BUITEN, false, ob(100, `${B.wijdemeren.titel}, figuur 14 (p. 37)`, 'De figuur toont voor 60 km/u-wegen 50 m. De app houdt 100 m aan, niet korter dan de 50 km/u-klasse.'), 8, '8-10', 40),
+    klasse(80, VR_BUITEN, false, tv(150, IN_TE_VULLEN, `${VW_GEEN} Wijdemeren figuur 4 (bermwerk langs 80 km/u) toont 100 m.`), 10, '10-12', 80),
+    klasse(Infinity, VR_BUITEN, false, tv(300, IN_TE_VULLEN, VW_GEEN), 10, '10-12 (80 km/u, hoogste klasse in de bron)', 150),
   ] as SnelheidsKlasse[],
 
   breedtes: {
-    rijbaanMinTweerichting: tv(5.5, IN_TE_VULLEN, '2 x 2,75 m'),
-    rijbaanMinTweerichtingBus: tv(6.0, IN_TE_VULLEN, '2 x 3,00 m bij bus- of veel vrachtverkeer'),
-    rijbaanMinEenStrook: ob(3.5, `${B.zwijndrecht.titel}, voorwaarden wegafzetting`, 'Overblijvende rijstrook min. 3,50 m, in bochten 4,50 m. Gelijk aan de hulpdienstbreedte 3,50 m (o.a. Hoeksche Waard, Gorinchem, Midden-Drenthe, Aalsmeer). Afwijking: de app had 3,00 m.'),
-    fietserMinBreedteEenrichting: tv(1.5, IN_TE_VULLEN),
-    fietserMinBreedteTweerichting: tv(2.5, IN_TE_VULLEN),
-    voetgangerMinBreedte: ob(1.5, `${B.aalsmeer.titel}, §4.3; ${B.groningen.titel}`, 'Strengste: 1,50 m (Aalsmeer tijdelijk voetpad, Groningen voor mindervaliden). Afwijkingen: Amersfoort p. 72/75 en Zwijndrecht 1,20 m; Westland §8.5 en West Betuwe §8.1 1,00 m; Groningen staat 1,20 m toe over max. 10 m en 0,90 m bij puntvernauwing. Gemeentelijke laag gaat voor.'),
+    rijbaanMinTweerichting: tv(5.5, IN_TE_VULLEN, '2 x 2,75 m. Geen openbare bron gevonden; de Handreiking Bluswatervoorziening en Bereikbaarheid noemt 4,50 m vrije wegbreedte voor hulpdiensten op een tweerichtingsweg, de plaatshouder is ruimer.'),
+    rijbaanMinTweerichtingBus: tv(6.0, IN_TE_VULLEN, '2 x 3,00 m bij bus- of veel vrachtverkeer. Geen openbare bron gevonden.'),
+    rijbaanMinEenStrook: ob(3.5, `${B.zwijndrecht.titel}, voorwaarden wegafzetting, punt 10`, 'Overblijvende rijstrook min. 3,50 m, in bochten 4,50 m. Gelijk aan de hulpdienstbreedte 3,50 m bij Hoeksche Waard, Gorinchem (§5.6), Den Haag (§3.5), Midden-Drenthe (art. 3.1), Aalsmeer (§4.4) en Westland (§4.16), en aan de Handreiking Bluswatervoorziening en Bereikbaarheid (3,50 m vrij, waarvan 3,25 m verhard, bij een eenrichtingsweg). Afwijkingen: Groningen 3,25 m; Nijmegen 4,00 m vrij waarvan 3,25 m verhard. Het is een hulpdiensteneis, geen 96b-waarde.'),
+    fietserMinBreedteEenrichting: tv(1.5, IN_TE_VULLEN, 'Geen openbare bron voor de breedte van een tijdelijk fietspad. Wijdemeren (fig. 22) en Lansingerland (fig. 23) noemen alleen 0,75 m passeerruimte langs een werkvak op een bestaand eenrichtingsfietspad; de plaatshouder is strenger.'),
+    fietserMinBreedteTweerichting: tv(2.5, IN_TE_VULLEN, 'Geen openbare bron voor de breedte van een tijdelijk fietspad. Wijdemeren (fig. 23) en Lansingerland noemen alleen 1,75 m passeerruimte op een bestaand tweerichtingsfietspad; de plaatshouder is strenger.'),
+    voetgangerMinBreedte: ob(1.5, `${B.aalsmeer.titel}, §4.3; ${B.groningen.titel}`, 'Strengste: 1,50 m (Aalsmeer tijdelijk voetpad, Groningen voor mindervaliden). Afwijkingen: Amersfoort p. 72/75 en Zwijndrecht 1,20 m; Westland §8.5 en West Betuwe §8.1 1,00 m; Groningen staat bij dwangpunten 1,20 m toe over max. 10 m en 0,90 m over max. 0,5 m; Wijdemeren p. 48 minimaal 0,90 m passeerruimte. Gemeentelijke laag gaat voor.'),
     voetgangerDraaicirkel: ob(1.5, `${B.westland.titel}, §8.5`),
-    hellingbaanVanafHoogteverschilCm: ob(2, `${B.westland.titel}, §8.5`, 'Voorkeur helling 1:25.'),
+    hellingbaanVanafHoogteverschilCm: ob(2, `${B.westland.titel}, §8.6`, 'Bij voorkeur niet steiler dan 1:25 (4%); Zwijndrecht max. 7%.'),
   },
 
   wisselstrook: {
-    voorrangMaxLengte: ob(25, `${B.zwijndrecht.titel}, voorwaarden wegafzetting`, 'Verkeerslichten of verkeersregelaars verplicht bij werkvak langer dan 25 m bij één rijstrook per richting. Afwijking: de app had 50 m.'),
-    voorrangMaxIntensiteit: tv(300, IN_TE_VULLEN, 'mvt/u beide richtingen'),
-    voorrangMaxSnelheid: tv(50, IN_TE_VULLEN, 'km/u'),
-    verkeerslichtenMaxLengte: ob(80, `${B.zwijndrecht.titel}, voorwaarden wegafzetting`, 'VRI-werkvak max. 80 m. Afwijking: de app had 300 m. Langer kan in overleg met de wegbeheerder.'),
-    verkeerslichtenMaxIntensiteit: tv(1000, IN_TE_VULLEN, 'mvt/u'),
-    fietsMengenMaxSnelheid: tv(50, IN_TE_VULLEN, 'km/u'),
-    fietsMengenMaxIntensiteit: tv(500, IN_TE_VULLEN, 'mvt/u'),
+    voorrangMaxLengte: ob(25, `${B.zwijndrecht.titel}, voorwaarden wegafzetting, punt 12`, 'Verkeerslichten of verkeersregelaars verplicht bij werkvak langer dan 25 m bij één rijstrook per richting. Zuid-Holland rekent in de keuzehulp met 100 m, maar noemt dat geen maximum. Afwijking: de app had 50 m.'),
+    voorrangMaxIntensiteit: ob(200, `${B.zuidhollandKeuzehulp.titel}, p. 5`, 'pae/u, beide richtingen samen. De bron: 300 pae/u bij 50 km/u langs het werkvak, daaronder 200 pae/u; er mag geen wachtrij ontstaan. De app verlaagt de snelheid langs het werkvak naar 30 km/u en rekent dus met 200. Afwijking: de app had 300 mvt/u.'),
+    voorrangMaxSnelheid: tv(50, IN_TE_VULLEN, 'km/u. Geen openbare bron met een grens; Zuid-Holland rekent de voorrangsregeling door tot 50 km/u langs het werkvak.'),
+    verkeerslichtenMaxLengte: ob(80, `${B.zwijndrecht.titel}, voorwaarden wegafzetting, punt 13`, 'VRI-werkvak max. 80 m, waarbij begin en eind zichtbaar zijn. Afwijkende gevallen beoordeelt de wegbeheerder. Zuid-Holland rekent tot 305 m. Afwijking: de app had 300 m.'),
+    verkeerslichtenMaxIntensiteitTot30m: ob(1100, `${B.zuidhollandKeuzehulp.titel}, p. 6`, 'pae/u, beide richtingen samen, bij een werkruimte tot 30 m. Afwijking: de app had één grens van 1000 mvt/u.'),
+    verkeerslichtenMaxIntensiteitTot80m: ob(900, `${B.zuidhollandKeuzehulp.titel}, p. 6`, 'pae/u, beide richtingen samen, bij een werkruimte van 31 tot 80 m. Daarboven (81 tot 130 m) noemt de bron 700 pae/u; de categorie 131 tot 305 m bevat een kennelijke tikfout en is niet overgenomen.'),
+    paeFactorVracht: { waarde: 2, bron: `${B.zuidhollandKeuzehulp.titel}, p. 5`, status: 'aanname', notitie: 'Omrekening van mvt/u naar pae/u: vrachtverkeer telt in de bron 1,5 tot 2 keer; de app rekent met 2.' } as CrowWaarde<number>,
+    fietsMengenMaxSnelheid: tv(50, IN_TE_VULLEN, 'km/u. Geen openbare bron met een grens gevonden.'),
+    fietsMengenMaxIntensiteit: tv(500, IN_TE_VULLEN, 'mvt/u. Geen openbare bron met een grens gevonden.'),
   },
 
-  /** Standaardmaatregel in 96b per app-code. Nummer vullen na ontvangst van de publicatie. */
+  /**
+   * Standaardmaatregel in 96b per app-code. Nummer vullen na ontvangst van de publicatie.
+   * Wijdemeren (h. 4, p. 47) koppelt eigen figuren aan 96b-figuren (o.a. 96b-02b/c bermwerk, 96b-16 verkeerslichten,
+   * 96b-19 halve rijbaanafzetting met voorrangsregeling), maar noemt de editie niet. Limburg (2026) verwijst naar
+   * "CROW figuur 1323a/b", een andere nummering. De Wijdemeren-nummers zijn daarom niet ingevuld.
+   */
   maatregelnummers: Object.fromEntries(
-    ['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'F1', 'F2', 'F3', 'F4', 'V1', 'V2', 'V3'].map((c) => [c, tv<string | null>(null, '96b, maatregelnummer in te vullen')]),
+    ['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'F1', 'F2', 'F3', 'F4', 'V1', 'V2', 'V3'].map((c) => [c, tv<string | null>(null, '96b, maatregelnummer in te vullen', 'Openbare bronnen gebruiken verschillende nummeringen (Wijdemeren 96b-19, Limburg 1323a/b); invullen uit editie 2020.')]),
   ) as Record<string, CrowWaarde<string | null>>,
 };
 

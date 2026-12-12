@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { BORDEN, lengteWGS, SYMBOOL_NAMEN, symboolOmschrijving, type Symbool, type SymboolType } from '../../core';
+import { autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, afstandTekst, lengteWGS, OMLEIDING_KLEUR, omleidingLijnen, SYMBOOL_NAMEN, symboolOmschrijving, type Symbool, type SymboolType } from '../../core';
 import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
+import { Situatie3D } from '../Situatie3D';
 import type { TabProps } from '../paginas/ProjectPagina';
 import { symboolSvg } from '../symboolgrafiek';
 import { Melding, nieuweId } from '../ui';
@@ -11,11 +12,12 @@ const PALET: { type: SymboolType; code?: string }[] = [
   ...(['baken', 'afzethek', 'schrikhek', 'barrier', 'verkeerslicht', 'verkeersregelaar', 'pijlwagen', 'flitslicht', 'rijplaat', 'loopplank', 'keet', 'tekst'] as SymboolType[]).map((type) => ({ type })),
 ];
 
-export function TekeningTab({ project, wijzig, plan, fase, setFase }: TabProps) {
+export function TekeningTab({ project, wijzig, plan, fase, setFase, omleiding }: TabProps) {
   const kaart = useRef<KaartHandle>(null);
   const [plaatsen, setPlaatsen] = useState<{ type: SymboolType; code?: string } | null>(null);
   const [geselecteerd, setGeselecteerd] = useState<string | null>(null);
   const [tekenen, setTekenen] = useState<TekenModus>(null);
+  const [weergave, setWeergave] = useState<'2d' | '3d'>('2d');
   const fu = plan.fasen[fase];
   if (!fu) return <div className="tab-inhoud"><Melding>Maak eerst een fase aan.</Melding></div>;
   const f = project.fasen[fase];
@@ -26,6 +28,12 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase }: TabProps) 
   const sel = fu.symbolen.find((s) => s.id === geselecteerd);
   const controles = fu.controles;
   const start = f.werkvak.length ? { center: f.werkvak[0], zoom: 19 } : undefined;
+  const zetFase = (v: Partial<typeof f>) => wijzig((p) => ({ ...p, fasen: p.fasen.map((x, i) => (i === fase ? { ...x, ...v } : x)) }));
+  const advies = f.omleidingAdvies;
+  const lijnen = omleidingLijnen(f);
+  const omlNodig = autoOmleidingNodig(fu.keuze.auto);
+  const omlStatus = omleiding.status[f.id] ?? {};
+  const handgetekend = f.omleiding.length >= 2 && !advies;
 
   return (
     <div className="tab-inhoud">
@@ -43,27 +51,42 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase }: TabProps) 
             ))}
           </div>
           <h4>Omleiding</h4>
-          <button onClick={() => setTekenen({ soort: 'lijn', doel: 'omleiding' })}>{f.omleiding.length ? 'Opnieuw tekenen' : 'Omleiding tekenen'}</button>
-          {f.omleiding.length > 0 && <><span className="hint"> {Math.round(lengteWGS(f.omleiding))} m </span><button className="link" onClick={() => wijzig((p) => ({ ...p, fasen: p.fasen.map((x, i) => (i === fase ? { ...x, omleiding: [] } : x)) }))}>verwijder</button></>}
-          <p className="hint">Automatische routeberekening volgt in fase 2; teken de route nu langs de wegen.</p>
+          {omlStatus.bezig && <p className="hint">{omlStatus.bezig}</p>}
+          {omlStatus.fout && <p className="hint fout">{omlStatus.fout}</p>}
+          {!omlStatus.bezig && advies && <p className="hint">Automatisch bepaald: {advies.routes.length} route{advies.routes.length > 1 ? 's' : ''}{advies.vrachtApart ? ', vracht apart' : ''}. Zie rechts.</p>}
+          {!omlStatus.bezig && handgetekend && <p className="hint">Met de hand getekend, {afstandTekst(lengteWGS(f.omleiding))}.</p>}
+          {!omlStatus.bezig && !omlNodig && !f.omleiding.length && <p className="hint">De maatregel voor autoverkeer vraagt geen omleiding.</p>}
+          {omlNodig && <button disabled={!!omlStatus.bezig} onClick={() => omleiding.herbereken(f.id)}>{advies ? 'Opnieuw berekenen' : 'Automatisch bepalen'}</button>}
+          {omlNodig && advies && fu.keuze.auto === 'A5' && <button disabled={!!omlStatus.bezig} onClick={() => zetFase({ omleidingRichting: advies.routes[0]?.richting === 'terug' ? 'heen' : 'terug' })}>Andere richting omleiden</button>}
+          <button onClick={() => setTekenen({ soort: 'lijn', doel: 'omleiding' })}>{handgetekend ? 'Opnieuw tekenen' : 'Zelf tekenen'}</button>
+          {handgetekend && <button className="link" onClick={() => zetFase({ omleiding: [] })}>{omlNodig ? 'verwijder (terug naar automatisch)' : 'verwijder'}</button>}
+          {f.omleiding.length >= 2 && <button onClick={() => kaart.current?.zoomNaar([...lijnen.alle.flat(), ...lijnen.vracht.flat(), ...f.werkvak])}>Zoom naar omleiding</button>}
           <h4>Plaatsing</h4>
           <p className="hint">{f.symbolenVergrendeld ? 'Handmatig bewerkt: symbolen worden niet meer automatisch bijgewerkt.' : 'Automatisch: symbolen volgen de maatregel en het werkvak.'}</p>
           {f.symbolenVergrendeld && <button onClick={() => { if (confirm('Alle automatisch geplaatste symbolen opnieuw plaatsen? Handmatig toegevoegde symbolen blijven.')) wijzig((p) => ({ ...p, fasen: p.fasen.map((x, i) => (i === fase ? { ...x, symbolenVergrendeld: false, symbolen: x.symbolen.filter((s) => !s.automatisch) } : x)) })); }}>Opnieuw automatisch plaatsen</button>}
           <button onClick={() => kaart.current?.zoomNaar([...f.werkvak, ...fu.symbolen.map((s) => s.positie)])}>Zoom naar tekening</button>
         </div>
         <div className="tekening-kaart">
+          <div className="weergave-keuze">
+            <button className={weergave === '2d' ? 'actief' : ''} onClick={() => setWeergave('2d')}>Tekening (2D)</button>
+            <button className={weergave === '3d' ? 'actief' : ''} onClick={() => { setWeergave('3d'); setPlaatsen(null); setTekenen(null); }}>3D-weergave</button>
+          </div>
+          {weergave === '3d' ? (
+            <Situatie3D fase={f} symbolen={fu.symbolen} datum={f.van || project.intake.startdatum} projectnaam={project.naam} hoogte="calc(100vh - 262px)" />
+          ) : (
           <Kaart
             ref={kaart}
-            hoogte="calc(100vh - 230px)"
+            hoogte="calc(100vh - 262px)"
             start={start}
             werkvakken={[{ id: f.id, naam: f.naam, lijn: f.werkvak, breedte: f.werkvakBreedte, actief: true }]}
-            omleidingen={[f.omleiding]}
+            omleidingen={lijnen.alle}
+            omleidingenVracht={lijnen.vracht}
             symbolen={fu.symbolen}
             symbolenBewerkbaar
             geselecteerd={geselecteerd}
             plaatsen={plaatsen}
             tekenen={tekenen}
-            onTekenKlaar={(_d, pts) => { wijzig((p) => ({ ...p, fasen: p.fasen.map((x, i) => (i === fase ? { ...x, omleiding: pts } : x)) })); setTekenen(null); }}
+            onTekenKlaar={(_d, pts) => { zetFase({ omleiding: pts, omleidingAdvies: undefined }); setTekenen(null); }}
             onTekenAnnuleer={() => setTekenen(null)}
             onPlaats={(pos) => {
               if (!plaatsen) return;
@@ -75,6 +98,7 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase }: TabProps) 
             onVerplaats={(id, pos) => wijzigSymbolen((s) => s.map((x) => (x.id === id ? { ...x, positie: pos } : x)))}
             onSelecteer={setGeselecteerd}
           />
+          )}
         </div>
         <div className="controlepaneel">
           {sel && (
@@ -89,6 +113,27 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase }: TabProps) 
               <div className="rij">
                 <button className="gevaar" onClick={() => { wijzigSymbolen((s) => s.filter((x) => x.id !== sel.id)); setGeselecteerd(null); }}>Verwijderen</button>
               </div>
+            </div>
+          )}
+          {advies && (
+            <div className="kaartje omleiding-advies">
+              <h4>Omleiding</h4>
+              {advies.routes.map((r, i) => (
+                <div key={i} className="route">
+                  <span className={'route-kleur' + (r.doelgroep === 'vracht' ? ' vracht' : '')} style={{ borderColor: OMLEIDING_KLEUR[r.doelgroep === 'vracht' ? 'vracht' : 'alle'] }} />
+                  <div>
+                    <b>{DOELGROEP_NAAM[r.doelgroep]}</b>, {r.richtingTekst}: {afstandTekst(r.lengte)}{r.omrijden > 0 && <> ({afstandTekst(r.omrijden)} om)</>}
+                    <div className="hint">Via {r.stappen.map((x) => x.straat).join(', ')}. {r.beslispunten} beslispunten.</div>
+                    {r.aandacht.map((a, j) => <div key={j} className="controle waarschuwing">{a}</div>)}
+                  </div>
+                </div>
+              ))}
+              <p>{advies.vrachtReden}</p>
+              {advies.waarschuwingen.map((w, i) => <div key={i} className="controle waarschuwing">{w}</div>)}
+              <details><summary>Uitgangspunten</summary>
+                {advies.uitgangspunten.map((u, i) => <p key={i} className="hint">{u}</p>)}
+                <p className="hint klein">Bron: {advies.bron}. Berekend op {new Date(advies.berekendOp).toLocaleDateString('nl-NL')}.</p>
+              </details>
             </div>
           )}
           <h4>Regelcontrole</h4>

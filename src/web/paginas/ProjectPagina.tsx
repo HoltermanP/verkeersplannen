@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { samenvatting, werkPlanUit, type GebiedProfiel, type GemeenteProfiel, type Klant, type PlanUitwerking, type Project } from '../../core';
 import { api } from '../api';
+import { useAutoOmleiding, type OmleidingBesturing } from '../omleiding';
 import { Melding } from '../ui';
 import { IntakeTab } from '../tabs/IntakeTab';
 import { LocatieTab } from '../tabs/LocatieTab';
@@ -19,6 +20,8 @@ export interface TabProps {
   herlaadKlanten: () => Promise<void>;
   fase: number;
   setFase: (i: number) => void;
+  /** Automatische omleiding: voortgang per fase en opnieuw berekenen. */
+  omleiding: OmleidingBesturing;
 }
 
 const TABS = [
@@ -81,11 +84,13 @@ export function ProjectPagina() {
   const klant = useMemo(() => klanten.find((k) => k.id === project?.klantId) ?? null, [klanten, project?.klantId]);
   const plan = useMemo(() => (project ? werkPlanUit(project, klant, bronnen) : null), [project, klant, bronnen]);
 
+  const omleiding = useAutoOmleiding(project, plan, wijzig, ['maatregel', 'tekening', 'output'].includes(tab));
+
   if (fout) return <div className="pagina"><Melding soort="fout">{fout}</Melding></div>;
   if (!project || !plan) return <div className="pagina">Laden...</div>;
   const f = Math.min(fase, Math.max(0, project.fasen.length - 1));
   const sv = plan.fasen[f] ? samenvatting(plan.fasen[f].controles) : null;
-  const props: TabProps = { project, wijzig, plan, klant, klanten, herlaadKlanten, fase: f, setFase };
+  const props: TabProps = { project, wijzig, plan, klant, klanten, herlaadKlanten, fase: f, setFase, omleiding };
 
   return (
     <div className="pagina breed">

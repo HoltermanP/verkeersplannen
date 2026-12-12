@@ -24,7 +24,7 @@ export interface Maatregel {
 export const CATALOGUS: Maatregel[] = [
   { id: 'A0', modaliteit: 'auto', naam: 'Geen maatregel voor autoverkeer', beschrijving: 'Het werk ligt buiten de rijbaan en de veiligheidsruimte; autoverkeer houdt het volledige profiel.', hinder: 0, omleiding: false, crowReferentie: 'Werk naast de rijbaan (96b), nummer invullen' },
   { id: 'A1', modaliteit: 'auto', naam: 'Versmalling, tweerichtingsverkeer blijft', beschrijving: 'De rijbaan wordt versmald; verkeer in beide richtingen kan elkaar passeren langs het werkvak.', hinder: 1, omleiding: false, crowReferentie: 'Versmalling rijbaan (96b), nummer invullen' },
-  { id: 'A2', modaliteit: 'auto', naam: 'Wisselstrook met voorrangsregeling', beschrijving: 'Eén rijstrook voor beide richtingen; de richting aan de werkzijde verleent voorrang (RVV F5/F6).', hinder: 2, omleiding: false, crowReferentie: 'Wisselstrook met voorrangsregeling (96b), nummer invullen' },
+  { id: 'A2', modaliteit: 'auto', naam: 'Wisselstrook met voorrangsregeling', beschrijving: 'Eén rijstrook voor beide richtingen; de richting met het werkvak op de eigen rijstrook verleent voorrang (RVV F5), de andere richting heeft voorrang (F6). Vooraanduiding met J17, niet met F5.', hinder: 2, omleiding: false, crowReferentie: 'Wisselstrook met voorrangsregeling (96b), nummer invullen' },
   { id: 'A3', modaliteit: 'auto', naam: 'Wisselstrook met tijdelijke verkeerslichten', beschrijving: 'Eén rijstrook, verkeer wordt per richting afgewikkeld met tijdelijke verkeerslichten.', hinder: 3, omleiding: false, crowReferentie: 'Wisselstrook met verkeerslichten (96b), nummer invullen' },
   { id: 'A4', modaliteit: 'auto', naam: 'Wisselstrook met verkeersregelaars', beschrijving: 'Eén rijstrook, verkeer wordt per richting doorgelaten door verkeersregelaars (Regeling verkeersregelaars 2009).', hinder: 3.5, omleiding: false, crowReferentie: 'Wisselstrook met verkeersregelaars (96b), nummer invullen' },
   { id: 'A5', modaliteit: 'auto', naam: 'Eenrichtingsverkeer met omleiding', beschrijving: 'Eén richting rijdt langs het werk; de andere richting wordt omgeleid (RVV C2).', hinder: 4, omleiding: true, crowReferentie: 'Afsluiting één richting (96b), nummer invullen' },
@@ -70,6 +70,11 @@ export const WISSELSTROOK = Object.fromEntries(
   Object.entries(CROW96B.wisselstrook).map(([k, v]) => [k, v.waarde]),
 ) as { [K in keyof typeof CROW96B.wisselstrook]: number };
 
+/** Intensiteit in personenauto-equivalenten: vrachtverkeer telt zwaarder (factor uit de regelset). */
+export const paePerUur = (mvtPerUur: number, vrachtAandeel: number) => Math.round(mvtPerUur * (1 + Math.max(0, Math.min(1, vrachtAandeel)) * (WISSELSTROOK.paeFactorVracht - 1)));
+/** Capaciteit van een wisselstrook met verkeerslichten (pae/u, beide richtingen samen) naar lengte van het werkvak. */
+export const verkeerslichtenMaxPae = (werkvakLengte: number) => (werkvakLengte <= 30 ? WISSELSTROOK.verkeerslichtenMaxIntensiteitTot30m : WISSELSTROOK.verkeerslichtenMaxIntensiteitTot80m);
+
 function kand(id: string, haalbaar: boolean, redenen: string[], voordelen: string[] = [], nadelen: string[] = []): Kandidaat {
   return { maatregel: maatregel(id)!, haalbaar, aanbevolen: false, voordelen, nadelen, redenen };
 }
@@ -85,6 +90,8 @@ export interface GeneratorInvoer {
 export function genereerMaatregelen({ omgeving: o, intake, ruimte: r, profiel: p, werkvakLengte }: GeneratorInvoer): Maatregelpakket {
   const snelheid = o.maxSnelheid.waarde;
   const intensiteit = o.intensiteitMvtPerUur.waarde;
+  const pae = paePerUur(intensiteit, o.vrachtAandeel.waarde);
+  const maxPaeLichten = verkeerslichtenMaxPae(werkvakLengte);
   const bus = o.busroute.waarde || o.vrachtAandeel.waarde > 0.1;
   const minTwee = bus ? p.rijbaanMinTweerichtingBus : p.rijbaanMinTweerichting;
   const minEen = Math.max(p.rijbaanMinEenStrook, 0);
@@ -104,17 +111,17 @@ export function genereerMaatregelen({ omgeving: o, intake, ruimte: r, profiel: p
   const restOk1 = r.restRijbaan >= minEen;
   const hulpOk = r.restRijbaan >= hulpdienst;
   const vrRedenen = [`Resterend ${r.restRijbaan} m, nodig voor één strook ${minEen} m; hulpdiensten ${hulpdienst} m.`];
-  const voorrangOk = restOk1 && werkvakLengte <= WISSELSTROOK.voorrangMaxLengte && intensiteit <= WISSELSTROOK.voorrangMaxIntensiteit && snelheid <= WISSELSTROOK.voorrangMaxSnelheid;
+  const voorrangOk = restOk1 && werkvakLengte <= WISSELSTROOK.voorrangMaxLengte && pae <= WISSELSTROOK.voorrangMaxIntensiteit && snelheid <= WISSELSTROOK.voorrangMaxSnelheid;
   auto.push(kand('A2', !geenInname && !restOk2 && voorrangOk && !r.kruispunt,
-    [...vrRedenen, `Werkvak ${Math.round(werkvakLengte)} m (max ${WISSELSTROOK.voorrangMaxLengte}), ${intensiteit} mvt/u (max ${WISSELSTROOK.voorrangMaxIntensiteit}), ${snelheid} km/u (max ${WISSELSTROOK.voorrangMaxSnelheid}).`],
-    ['Goedkoop, geen regelaars of lichten'], ['Alleen bij goed overzicht en weinig verkeer']));
-  const lichtenOk = restOk1 && werkvakLengte <= WISSELSTROOK.verkeerslichtenMaxLengte && intensiteit <= WISSELSTROOK.verkeerslichtenMaxIntensiteit;
+    [...vrRedenen, `Werkvak ${Math.round(werkvakLengte)} m (max ${WISSELSTROOK.voorrangMaxLengte}), ${pae} pae/u (max ${WISSELSTROOK.voorrangMaxIntensiteit}), ${snelheid} km/u (max ${WISSELSTROOK.voorrangMaxSnelheid}).`],
+    ['Goedkoop, geen regelaars of lichten'], ['Alleen bij goed overzicht en weinig verkeer; er mag geen wachtrij ontstaan']));
+  const lichtenOk = restOk1 && werkvakLengte <= WISSELSTROOK.verkeerslichtenMaxLengte && pae <= maxPaeLichten;
   auto.push(kand('A3', !geenInname && !restOk2 && lichtenOk && !r.kruispunt,
-    [...vrRedenen, `Werkvak ${Math.round(werkvakLengte)} m (max ${WISSELSTROOK.verkeerslichtenMaxLengte}), ${intensiteit} mvt/u (max ${WISSELSTROOK.verkeerslichtenMaxIntensiteit}).`],
+    [...vrRedenen, `Werkvak ${Math.round(werkvakLengte)} m (max ${WISSELSTROOK.verkeerslichtenMaxLengte}), ${pae} pae/u (max ${maxPaeLichten} bij deze lengte).`],
     ['Werkt ook bij meer verkeer en langer werkvak', 'Dag en nacht inzetbaar'], ['Wachttijden en wachtrijen in de spits', 'Huur van verkeerslichtinstallatie']));
   auto.push(kand('A4', !geenInname && !restOk2 && restOk1 && !r.kruispunt,
     [...vrRedenen, regelaars ? `Klant heeft ${intake.verkeersregelaars.aantal} verkeersregelaars.` : 'Klant heeft geen eigen verkeersregelaars; inhuur nodig.'],
-    ['Flexibel, geschikt voor kort werk of piekmomenten'], ['Personeelskosten', 'Niet geschikt voor langdurig werk']));
+    ['Flexibel, geschikt voor kort werk of piekmomenten'], ['Personeelskosten', 'Niet geschikt voor langdurig werk', 'Provincies en gemeenten als Zuid-Holland, Noord-Holland en Nijmegen eisen bij een halve rijbaanafzetting verkeerslichten; regelaars alleen gemotiveerd']));
   const eenrichtingOk = restOk1;
   auto.push(kand('A5', !geenInname && !restOk2 && eenrichtingOk,
     [...vrRedenen, 'Vraagt een omleidingsroute voor de andere richting.'],
@@ -172,7 +179,7 @@ export function genereerMaatregelen({ omgeving: o, intake, ruimte: r, profiel: p
   // ---------- Extra maatregelen ----------
   const extra: Extra[] = [];
   if (r.werkInRijbaan && snelheid >= 50 && autoKeuze.maatregel.id !== 'A6') extra.push({ code: 'A1-30', omschrijving: `Tijdelijke snelheidsverlaging naar ${snelheid > 60 ? 50 : 30} km/u langs het werkvak (RVV A1).` });
-  if (r.parkeer.inname > 0) extra.push({ code: 'E1', omschrijving: 'Tijdelijk parkeerverbod langs het werkvak (RVV E1), minimaal 48 uur vooraf plaatsen (aanname, check lokale regel).' });
+  if (r.parkeer.inname > 0) extra.push({ code: 'E1', omschrijving: 'Tijdelijk parkeerverbod langs het werkvak (RVV E1) met onderbord datum of periode, minimaal 72 uur vooraf plaatsen en de plaatsing met foto vastleggen. Er is geen landelijke termijn; gemeenten hanteren 48 uur tot 10 werkdagen, controleer de lokale regel.' });
   if (o.bushaltes.some((h) => h.afstand <= 50)) extra.push({ code: 'OV', omschrijving: 'Bushalte binnen 50 m van het werkvak: tijdelijke halte of opheffing afstemmen met de vervoerder.' });
   if (o.scholen.some((s) => s.afstand <= 200) && r.werkInRijbaan) extra.push({ code: 'VKR', omschrijving: 'School binnen 200 m: werk buiten schooltijden plannen of verkeersregelaars inzetten bij begin en eind van de schooldag.' });
   if (intake.bereikbaarheid.geblokkeerdeInritten > 0) extra.push({ code: 'BER', omschrijving: `${intake.bereikbaarheid.geblokkeerdeInritten} in-/uitritten geblokkeerd: rijplaten of loopplanken en afstemming met bewoners/bedrijven.` });

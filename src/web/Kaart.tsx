@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { LngLatBounds, Map as MLMap, Marker, NavigationControl, ScaleControl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Lijn, naarWGS, type LngLat, type PuntObject, type Symbool, type SymboolType } from '../core';
+import { Lijn, naarWGS, OMLEIDING_KLEUR, type LngLat, type PuntObject, type Symbool, type SymboolType } from '../core';
 import { ONDERGRONDEN, type Ondergrond } from './pdok';
 import { symboolSvg } from './symboolgrafiek';
 
@@ -11,6 +11,8 @@ export type TekenModus = null | { soort: 'lijn' | 'polygoon'; doel: string; star
 export interface KaartProps {
   werkvakken?: WerkvakLaag[];
   omleidingen?: LngLat[][];
+  /** Aparte omleiding voor vrachtverkeer, gestreept over de gewone route getekend. */
+  omleidingenVracht?: LngLat[][];
   symbolen?: Symbool[];
   geselecteerd?: string | null;
   punten?: PuntObject[];
@@ -98,7 +100,7 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
     m.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-left');
     m.on('load', () => {
       const lagen = () => {
-        for (const id of ['werkvak-vlak', 'werkvak-lijn', 'omleiding', 'tekenen', 'tekenen-punten', 'poi', 'gebieden']) {
+        for (const id of ['werkvak-vlak', 'werkvak-lijn', 'omleiding', 'omleiding-vracht', 'tekenen', 'tekenen-punten', 'poi', 'gebieden']) {
           if (!m.getSource(id)) m.addSource(id, { type: 'geojson', data: leeg });
         }
         const add = (l: Parameters<MLMap['addLayer']>[0]) => { if (!m.getLayer(l.id)) m.addLayer(l); };
@@ -106,7 +108,8 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
         add({ id: 'gebieden-rand', type: 'line', source: 'gebieden', paint: { 'line-color': '#7b2cbf', 'line-width': 2, 'line-dasharray': [2, 1] } });
         add({ id: 'werkvak-vlak', type: 'fill', source: 'werkvak-vlak', paint: { 'fill-color': ['case', ['get', 'actief'], '#e01b24', '#f5a3a3'], 'fill-opacity': 0.45 } });
         add({ id: 'werkvak-lijn', type: 'line', source: 'werkvak-lijn', paint: { 'line-color': ['case', ['get', 'actief'], '#a51d2d', '#c87070'], 'line-width': 2, 'line-dasharray': [3, 2] } });
-        add({ id: 'omleiding', type: 'line', source: 'omleiding', paint: { 'line-color': '#f6a500', 'line-width': 5, 'line-opacity': 0.85 } });
+        add({ id: 'omleiding', type: 'line', source: 'omleiding', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': OMLEIDING_KLEUR.alle, 'line-width': 6, 'line-opacity': 0.85 } });
+        add({ id: 'omleiding-vracht', type: 'line', source: 'omleiding-vracht', layout: { 'line-join': 'round' }, paint: { 'line-color': OMLEIDING_KLEUR.vracht, 'line-width': 3, 'line-dasharray': [2.5, 1.5] } });
         add({ id: 'poi', type: 'circle', source: 'poi', paint: { 'circle-radius': 6, 'circle-color': ['match', ['get', 'soort'], 'bushalte', '#1a5fb4', 'school', '#26a269', 'kinderopvang/onderwijs', '#26a269', 'onderwijs (BAG)', '#26a269', '#c01c28'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
         add({ id: 'tekenen', type: 'line', source: 'tekenen', paint: { 'line-color': '#0b57d0', 'line-width': 3 } });
         add({ id: 'tekenen-punten', type: 'circle', source: 'tekenen-punten', paint: { 'circle-radius': 5, 'circle-color': '#0b57d0', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
@@ -195,13 +198,14 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
     }));
     zet('werkvak-lijn', wv.filter((w) => w.lijn.length >= 2).map((w) => ({ type: 'Feature', properties: { actief: w.actief }, geometry: { type: 'LineString', coordinates: w.lijn } })));
     zet('omleiding', (props.omleidingen ?? []).filter((l) => l.length >= 2).map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l } })));
+    zet('omleiding-vracht', (props.omleidingenVracht ?? []).filter((l) => l.length >= 2).map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l } })));
     zet('poi', (props.punten ?? []).filter((p) => p.positie).map((p) => ({ type: 'Feature', properties: { naam: p.naam, soort: p.soort }, geometry: { type: 'Point', coordinates: p.positie! } })));
     zet('gebieden', (props.gebieden ?? []).filter((g) => g.polygoon.length >= 3).map((g) => ({ type: 'Feature', properties: { naam: g.naam }, geometry: { type: 'Polygon', coordinates: [[...g.polygoon, g.polygoon[0]]] } })));
     const tp = tekenPunten;
     const ring = props.tekenen?.soort === 'polygoon' && tp.length >= 3 ? [...tp, tp[0]] : tp;
     zet('tekenen', ring.length >= 2 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] : []);
     zet('tekenen-punten', tp.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })));
-  }, [geladen, props.werkvakken, props.omleidingen, props.punten, props.gebieden, tekenPunten, props.tekenen]);
+  }, [geladen, props.werkvakken, props.omleidingen, props.omleidingenVracht, props.punten, props.gebieden, tekenPunten, props.tekenen]);
 
   // Symbolen als markers
   useEffect(() => {

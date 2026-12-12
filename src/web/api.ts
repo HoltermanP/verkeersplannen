@@ -31,7 +31,7 @@ export const api = {
   bewaarGemeente: (g: GemeenteProfiel) => vraag<GemeenteProfiel>(`/api/profielen/gemeenten/${g.code}`, { method: 'PUT', body: json(g) }),
   bewaarGebied: (g: GebiedProfiel) => vraag<GebiedProfiel>(`/api/profielen/gebieden/${g.id}`, { method: 'PUT', body: json(g) }),
   verwijderGebied: (id: string) => vraag(`/api/profielen/gebieden/${id}`, { method: 'DELETE' }),
-  osm: (query: string) => vraag<{ elements: OsmElement[] }>('/api/osm', { method: 'POST', body: json({ query }) }),
+  osm: (query: string) => vraag<{ elements: OsmElement[]; osm3s?: { timestamp_osm_base?: string } }>('/api/osm', { method: 'POST', body: json({ query }) }),
 };
 
 export interface OsmElement {
@@ -41,4 +41,6 @@ export interface OsmElement {
   lon?: number;
   center?: { lat: number; lon: number };
   tags?: Record<string, string>;
+  nodes?: number[];
+  geometry?: { lat: number; lon: number }[];
 }
