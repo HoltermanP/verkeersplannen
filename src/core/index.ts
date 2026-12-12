@@ -21,3 +21,5 @@ export * from './profiel/resolve';
 export * from './profiel/landelijk';
 export * from './profiel/provincies';
 export * from './profiel/gemeenten';
+export * from './trace/types';
+export * from './trace/import';

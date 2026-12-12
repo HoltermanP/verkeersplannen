@@ -1,0 +1,298 @@
+// Datamodel van het tracéplan: graafwerk over meerdere kilometers langs de weg.
+// Coördinaten in WGS84 (lon, lat) zoals de rest van de app; rekenwerk in RD (EPSG:28992).
+
+import type { CrowStatus } from '../crow96b';
+import type { LngLat, OmleidingAdvies, Symbool, Wegbeheerdersoort, Wegcategorie } from '../types';
+
+export type TraceStatus = 'concept' | 'in review' | 'vrijgegeven';
+export type Rol = 'opsteller' | 'reviewer' | 'beheerder';
+export type KruisingMethode = 'open' | 'boring';
+
+export interface Gebruiker {
+  id: string;
+  email: string;
+  naam: string;
+  rollen: Rol[];
+}
+
+export interface TraceInvoer {
+  /** Breedte van de sleuf in meter. */
+  sleufBreedte: number;
+  /** Zijde van de weg waar de sleuf ligt, gezien in de tekenrichting van het tracé. Controlewaarde naast de meting uit de BGT. */
+  zijde: 'links' | 'rechts';
+  /** Verwachte dagproductie in meter sleuf per werkdag. */
+  dagproductie: number;
+  startdatum: string; // ISO yyyy-mm-dd
+  /** Maximale lengte van het voortschrijdende werkvak in meter. */
+  maxWerkvakLengte: number;
+  /** Methode voor wegkruisingen waarvoor niets apart is gekozen. */
+  standaardMethode: KruisingMethode;
+  /** Mag een weg volledig dicht (met omleiding) als er geen andere maatregel past? */
+  afsluitingToegestaan: boolean;
+  /** Afstand (m) waarbinnen een school of zorginstelling een knelpunt is. */
+  afstandSchoolZorg: number;
+  /** Afstand (m) waarbinnen een bushalte een knelpunt is. */
+  afstandBushalte: number;
+  /** Extra werkdagen per wegkruising in open ontgraving en per boring (voor de fasering). */
+  dagenPerKruising: number;
+  dagenPerBoring: number;
+}
+
+export const standaardInvoer = (vandaag = new Date().toISOString().slice(0, 10)): TraceInvoer => ({
+  sleufBreedte: 0.6, zijde: 'rechts', dagproductie: 100, startdatum: vandaag, maxWerkvakLengte: 100, standaardMethode: 'open',
+  afsluitingToegestaan: false, afstandSchoolZorg: 200, afstandBushalte: 50, dagenPerKruising: 1, dagenPerBoring: 2,
+});
+
+export interface Vrijgave {
+  door: string; // gebruiker-id
+  naam: string;
+  op: string;
+  /** Kenmerk dat op de vrijgegeven PDF staat; de server geeft het alleen af bij status vrijgegeven. */
+  kenmerk: string;
+  toelichting: string;
+}
+
+export interface Trace {
+  id: string;
+  naam: string;
+  projectnummer: string;
+  klantId: string | null;
+  status: TraceStatus;
+  aangemaakt: string;
+  gewijzigd: string;
+  opsteller: { id: string; naam: string };
+  /** Hartlijn van de sleuf. */
+  lijn: LngLat[];
+  bron?: { bestand: string; formaat: string; meldingen: string[] };
+  invoer: TraceInvoer;
+  /** Gekozen methode per wegkruising (sleutel = kruising-sleutel, zie Knelpunt.sleutel). */
+  methodes: Record<string, KruisingMethode>;
+  /** Versie van de beslistabel waarmee de laatste verwerking is gedaan. */
+  beslistabelVersie?: number;
+  verwerking?: Verwerking;
+  vrijgave?: Vrijgave;
+}
+
+export interface Bronmelding {
+  bron: string; // bijv. "NWB (PDOK)"
+  ernst: 'fout' | 'waarschuwing' | 'info';
+  tekst: string;
+}
+
+export interface Verwerking {
+  op: string;
+  lengte: number; // m
+  meldingen: Bronmelding[];
+}
+
+/** Een kenmerk van een wegvak met de bron waar het vandaan komt. Ontbreekt de bron, dan is waarde null. */
+export interface Kenmerk<T> {
+  waarde: T | null;
+  bron: string;
+  /** 'open data' = uit een bron gelezen, 'kental' = aanname van de app, 'ontbreekt' = bron gaf niets of viel uit. */
+  soort: 'open data' | 'kental' | 'ontbreekt' | 'handmatig';
+}
+
+export type Sleufpositie = 'rijbaan' | 'fietspad' | 'voetpad' | 'parkeervlak' | 'berm' | 'overig' | 'onbekend';
+
+export interface WegvakKenmerken {
+  wegbeheerder: Kenmerk<{ soort: Wegbeheerdersoort; naam: string }>;
+  gemeente: Kenmerk<string>;
+  straat: Kenmerk<string>;
+  wegtype: Kenmerk<Wegcategorie>;
+  maxSnelheid: Kenmerk<number>;
+  binnenKom: Kenmerk<boolean>;
+  rijbaanBreedte: Kenmerk<number>;
+  fietspad: Kenmerk<boolean>;
+  voetpad: Kenmerk<boolean>;
+  /** Strook waarin de hartlijn van de sleuf ligt. */
+  sleufpositie: Kenmerk<Sleufpositie>;
+  /** Kleinste afstand van de sleufrand tot de kant van de rijbaan (m); 0 als de sleuf in de rijbaan ligt. */
+  afstandTotRijbaan: Kenmerk<number>;
+  /** Hoe diep de sleuf (verste rand) in de rijbaan ligt, gemeten vanaf de rijbaankant (m); 0 als hij erbuiten ligt. */
+  diepteInRijbaan: Kenmerk<number>;
+  /** Aan welke kant van de sleuf de rijbaan ligt (tekenrichting). */
+  rijbaanZijde: Kenmerk<'links' | 'rechts'>;
+  intensiteit: Kenmerk<number>; // mvt/u
+  vrachtAandeel: Kenmerk<number>;
+}
+
+export interface Maatregeltype {
+  auto: string;
+  fiets: string;
+  voet: string;
+}
+export const typeCode = (m: Maatregeltype) => `${m.auto}/${m.fiets}/${m.voet}`;
+
+export interface Classificatie {
+  /** Voorstel uit de beslistabel; null als er geen regel past of invoer ontbreekt. */
+  voorstel: Maatregeltype | null;
+  /** Gebruikte regels (id's) per modaliteit. */
+  regels: string[];
+  /** Regels met status 'nog te verifiëren' of 'aanname' waarop het voorstel leunt. */
+  plaatshouders: string[];
+  /** Redenen om handmatig te beoordelen. Niet leeg = wegvak staat op "handmatig beoordelen". */
+  handmatig: string[];
+  /** Berekende invoer van de beslistabel, ter verantwoording. */
+  invoer: Record<string, number | string | boolean | null>;
+  /** Weg moet dicht: omleiding nodig. */
+  afsluiting: boolean;
+}
+
+export interface Override {
+  type: Maatregeltype;
+  toelichting: string;
+  door: string;
+  naam: string;
+  op: string;
+}
+
+export interface Wegvak {
+  id: string;
+  volgorde: number;
+  /** Station (m langs het tracé). */
+  van: number;
+  tot: number;
+  lijn: LngLat[];
+  nwbWegvakken: number[];
+  kenmerken: WegvakKenmerken;
+  classificatie: Classificatie;
+  override?: Override;
+  /** Groep van aangrenzende wegvakken met hetzelfde type en dezelfde beheerder. */
+  groep: string;
+  /** Door de reviewer beoordeeld. */
+  beoordeeld?: { door: string; naam: string; op: string };
+}
+
+/** Het maatregeltype dat geldt: de override van de reviewer, anders het voorstel. */
+export const geldendType = (w: Wegvak): Maatregeltype | null => w.override?.type ?? w.classificatie.voorstel;
+export const moetHandmatig = (w: Wegvak) => !w.override && (w.classificatie.handmatig.length > 0 || !w.classificatie.voorstel);
+
+export type KnelpuntSoort =
+  | 'rotonde'
+  | 'kruispunt'
+  | 'wegkruising open'
+  | 'perskuip'
+  | 'ontvangstkuip'
+  | 'inrit'
+  | 'bushalte'
+  | 'school'
+  | 'zorginstelling'
+  | 'afsluiting';
+
+export interface Knelpunt {
+  id: string;
+  /** Stabiele sleutel over herverwerkingen heen (soort + bronobject), zodat keuzes en aanpassingen blijven staan. */
+  sleutel: string;
+  soort: KnelpuntSoort;
+  naam: string;
+  /** Station (m) op het tracé; bij vlakken het midden. */
+  station: number;
+  van: number;
+  tot: number;
+  positie: LngLat;
+  wegvakId: string | null;
+  wegbeheerder: string;
+  toelichting: string;
+  bron: string;
+  /** Bij wegkruisingen: sleutel van de kruising waar de methode voor gekozen wordt. */
+  kruising?: string;
+  methode?: KruisingMethode;
+  /** Detailtekening: lijn van het werkvak ter plaatse en geplaatste symbolen. */
+  werkvak: LngLat[];
+  maatregel: Maatregeltype | null;
+  symbolen: Symbool[];
+  omleiding?: OmleidingAdvies;
+  omleidingLijn?: LngLat[];
+  /** Aanpassing door de reviewer (symbolen verplaatst/toegevoegd, maatregel gewijzigd). */
+  aangepast?: { toelichting: string; door: string; naam: string; op: string };
+  beoordeeld?: { door: string; naam: string; op: string };
+}
+
+export interface Faseconflict {
+  ernst: 'blokkerend' | 'waarschuwing';
+  tekst: string;
+  betreft: string[]; // id's van wegvakken/knelpunten
+}
+
+export interface TraceFase {
+  id: string;
+  nummer: number;
+  /** ISO-week, bijv. "2027-W03". */
+  week: string;
+  van: string; // eerste werkdag
+  tot: string; // laatste werkdag
+  stationVan: number;
+  stationTot: number;
+  wegvakken: string[];
+  knelpunten: string[];
+  types: string[];
+  wegbeheerders: string[];
+  werkdagen: number;
+  conflicten: Faseconflict[];
+}
+
+// ---------- Beslistabel ----------
+
+export type Invoerveld =
+  | 'wegtype' | 'snelheid' | 'binnenKom' | 'afstandTotRijbaan' | 'restRijbaan' | 'werkvakLengte' | 'pae' | 'intensiteit'
+  | 'busOfVracht' | 'afsluitingToegestaan' | 'fietsGeraakt' | 'fietsvoorziening' | 'fietsRest' | 'ruimteTijdelijkFiets'
+  | 'voetGeraakt' | 'voetRest' | 'ruimteTijdelijkVoet' | 'autoMaatregel' | 'zorgNabij';
+
+export type Operator = '=' | '!=' | '<' | '<=' | '>' | '>=';
+
+export interface Voorwaarde {
+  veld: Invoerveld;
+  op: Operator;
+  waarde: number | string | boolean;
+}
+
+export interface Beslisregel {
+  id: string;
+  modaliteit: 'auto' | 'fiets' | 'voet';
+  /** Regels worden per modaliteit in deze volgorde doorlopen; de eerste die past wint. */
+  volgorde: number;
+  voorwaarden: Voorwaarde[];
+  maatregel: string;
+  /** Herkomst van de regel en van de drempelwaarden. */
+  bron: string;
+  status: CrowStatus;
+  toelichting: string;
+}
+
+export interface BeslistabelVersie {
+  versie: number;
+  aangemaakt: string;
+  door: string;
+  omschrijving: string;
+  /** Een versie waarmee een plan is gemaakt, wordt niet meer gewijzigd. */
+  vergrendeld: boolean;
+  regels: Beslisregel[];
+}
+
+// ---------- Review en prijs ----------
+
+export interface AuditRegel {
+  id: number;
+  traceId: string;
+  op: string;
+  door: string;
+  naam: string;
+  actie: string;
+  onderwerp: string; // bijv. "wegvak 3" of "knelpunt rotonde ..."
+  oud: unknown;
+  nieuw: unknown;
+  toelichting: string;
+}
+
+export interface Reviewtijd {
+  onderwerpSoort: 'wegvak' | 'knelpunt';
+  onderwerpId: string;
+  gebruiker: string;
+  seconden: number;
+}
+
+export interface Prijsinstelling {
+  perKilometer: number;
+  perKnelpunt: number;
+}

@@ -1,0 +1,9 @@
+/* Stijl voor de tracéplan-schermen (aanvulling op stijl.css). */
+label.knop { display: inline-block; border: 1px solid var(--rand); background: var(--wit); border-radius: 6px; padding: 6px 12px; }
+label.knop.primair { background: var(--primair); border-color: var(--primair); color: #fff; }
+fieldset.kaartje { min-width: 0; margin-left: 0; margin-right: 0; }
+.type-vlek { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+tr.gekozen td { background: #fff7d6; }
+tr.klikbaar { cursor: pointer; }
+.handmatig { color: #8c1018; font-weight: 600; }
+.concept-balk { background: #fde7cf; color: #8a4300; padding: 6px 12px; border-radius: 6px; font-weight: 600; }
