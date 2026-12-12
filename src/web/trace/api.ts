@@ -1,5 +1,5 @@
 import type {
-  AuditRegel, BeslistabelVersie, Beslisregel, Gebruiker, Knelpunt, KruisingMethode, LngLat, Maatregeltype, Prijsinstelling, Rol, Symbool, Trace, TraceFase, TraceInvoer, Wegvak,
+  AuditRegel, BeslistabelVersie, Beslisregel, Gebruiker, Knelpunt, KruisingMethode, LngLat, Maatregeltype, OmleidingAdvies, Prijsinstelling, Rol, Symbool, Trace, TraceFase, TraceInvoer, Wegvak,
 } from '../../core';
 
 export class ApiFout extends Error {
@@ -38,16 +38,17 @@ export const tapi = {
   wijzig: (id: string, b: { naam?: string; lijn?: LngLat[]; bron?: Trace['bron']; invoer?: TraceInvoer; methodes?: Record<string, KruisingMethode> }) => vraag<Plan>(`/api/traces/${id}`, put(b)),
   archiveer: (id: string) => vraag(`/api/traces/${id}`, { method: 'DELETE' }),
   audit: (id: string) => vraag<AuditRegel[]>(`/api/traces/${id}/audit`),
-  verwerk: (id: string) => vraag<Plan>(`/api/traces/${id}/verwerk`, post()),
+  verwerk: (id: string, vers = false) => vraag<Plan>(`/api/traces/${id}/verwerk`, post({ vers })),
   faseer: (id: string) => vraag<Plan>(`/api/traces/${id}/faseer`, post()),
 
   status: (id: string, b: { naar: Trace['status']; toelichting: string }) => vraag<Plan>(`/api/traces/${id}/status`, post(b)),
   overschrijf: (id: string, wegvakId: string, b: { type: Maatregeltype | null; toelichting: string }) => vraag<Plan>(`/api/traces/${id}/wegvakken/${wegvakId}/override`, post(b)),
   beoordeelWegvak: (id: string, wegvakId: string) => vraag<Plan>(`/api/traces/${id}/wegvakken/${wegvakId}/beoordeeld`, post()),
   pasKnelpuntAan: (id: string, knelpuntId: string, b: { symbolen: Symbool[]; maatregel: Maatregeltype | null; toelichting: string }) => vraag<Plan>(`/api/traces/${id}/knelpunten/${knelpuntId}/aanpassing`, post(b)),
+  zetOmleiding: (id: string, knelpuntId: string, b: { advies: OmleidingAdvies | null; lijn: LngLat[] }) => vraag<Plan>(`/api/traces/${id}/knelpunten/${knelpuntId}/omleiding`, post(b)),
   beoordeelKnelpunt: (id: string, knelpuntId: string) => vraag<Plan>(`/api/traces/${id}/knelpunten/${knelpuntId}/beoordeeld`, post()),
   reviewtijd: (id: string, b: { soort: 'wegvak' | 'knelpunt'; onderwerpId: string; seconden: number }) => vraag(`/api/traces/${id}/reviewtijd`, post(b)),
-  vrijgave: (id: string) => vraag<{ vrijgegeven: boolean; kenmerk: string | null; watermerk: string | null }>(`/api/traces/${id}/vrijgave`),
+  vrijgave: (id: string) => vraag<{ vrijgegeven: boolean; kenmerk: string | null; watermerk: string | null; vrijgave: Trace['vrijgave'] | null; beslistabelVersie: number | null }>(`/api/traces/${id}/vrijgave`),
   prijs: (id: string) => vraag<Prijsindicatie>(`/api/traces/${id}/prijs`),
   prijsinstelling: () => vraag<Prijsinstelling>('/api/prijsinstelling'),
   bewaarPrijsinstelling: (p: Prijsinstelling) => vraag<Prijsinstelling>('/api/prijsinstelling', put(p)),

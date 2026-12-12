@@ -27,3 +27,6 @@ export * from './trace/brondata';
 export * from './trace/segmentatie';
 export * from './trace/beslistabel';
 export * from './trace/classificatie';
+export * from './trace/knelpunten';
+export * from './trace/fasering';
+export * from './trace/verwerk';

@@ -7,6 +7,7 @@ import type { GebiedProfiel, GemeenteProfiel, Intake, Klant, LngLat, Project } f
 import { db, DB_PAD, nu, tabel } from './db';
 import { registreerAuth } from './auth';
 import { registreerTrace } from './trace';
+import { registreerReview } from './review';
 
 const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
 const klanten = tabel<Klant>('klanten');
@@ -167,6 +168,7 @@ app.post<{ Body: { query: string } }>('/api/osm', async (req, rep) => {
 // ---------- Tracéplannen en login ----------
 registreerAuth(app);
 registreerTrace(app);
+registreerReview(app);
 
 // ---------- Webapp (productie) ----------
 const dist = resolve('dist');
