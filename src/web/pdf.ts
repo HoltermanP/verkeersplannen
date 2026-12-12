@@ -9,13 +9,13 @@ import { ONDERGRONDEN, type Ondergrond } from './pdok';
 import { symboolPng } from './symboolgrafiek';
 import { maakBrief } from './brief';
 
-const A3 = { w: 420, h: 297 };
-const RAND = 10;
+export const A3 = { w: 420, h: 297 };
+export const RAND = 10;
 
-interface Opname { beeld: string; px: { w: number; h: number }; project: (p: LngLat) => [number, number]; mpp: number }
+export interface Opname { beeld: string; px: { w: number; h: number }; project: (p: LngLat) => [number, number]; mpp: number }
 
 /** Maak een kaartopname buiten beeld met de gekozen ondergrond, werkvakken en omleiding. */
-async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkvakken: { lijn: LngLat[]; breedte: number }[]; omleidingen: LngLat[][]; omleidingenVracht?: LngLat[][] }, px = { w: 1800, h: 1150 }, extra: { maxZoom?: number; padding?: number; hartlijn?: boolean; pixelRatio?: number } = {}): Promise<Opname> {
+export async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkvakken: { lijn: LngLat[]; breedte: number }[]; omleidingen: LngLat[][]; omleidingenVracht?: LngLat[][] }, px = { w: 1800, h: 1150 }, extra: { maxZoom?: number; padding?: number; hartlijn?: boolean; pixelRatio?: number; lijnen?: { lijn: LngLat[]; kleur: string; breedte?: number }[]; punten?: { positie: LngLat; kleur: string }[] } = {}): Promise<Opname> {
   const div = document.createElement('div');
   Object.assign(div.style, { position: 'fixed', left: '-20000px', top: '0', width: px.w + 'px', height: px.h + 'px', background: '#fff' });
   document.body.appendChild(div);
@@ -49,6 +49,14 @@ async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkv
       m.addSource('hl', { type: 'geojson', data: { type: 'FeatureCollection', features: lagen.werkvakken.filter((w) => w.lijn.length >= 2).map((w) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: w.lijn } })) } });
       m.addLayer({ id: 'hl', type: 'line', source: 'hl', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#c81e28', 'line-width': 5, 'line-opacity': 0.9 } });
     }
+    if (extra.lijnen?.length) {
+      m.addSource('vl', { type: 'geojson', data: { type: 'FeatureCollection', features: extra.lijnen.filter((l) => l.lijn.length >= 2).map((l) => ({ type: 'Feature', properties: { kleur: l.kleur, breedte: l.breedte ?? 5 }, geometry: { type: 'LineString', coordinates: l.lijn } })) } });
+      m.addLayer({ id: 'vl', type: 'line', source: 'vl', layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'kleur'], 'line-width': ['get', 'breedte'] } });
+    }
+    if (extra.punten?.length) {
+      m.addSource('vp', { type: 'geojson', data: { type: 'FeatureCollection', features: extra.punten.map((p) => ({ type: 'Feature', properties: { kleur: p.kleur }, geometry: { type: 'Point', coordinates: p.positie } })) } });
+      m.addLayer({ id: 'vp', type: 'circle', source: 'vp', paint: { 'circle-radius': 7, 'circle-color': ['get', 'kleur'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+    }
     await new Promise<void>((res) => {
       const t = setTimeout(res, 20000);
       m.once('idle', () => { clearTimeout(t); res(); });
@@ -68,17 +76,17 @@ async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkv
   }
 }
 const opruimen: (() => void)[] = [];
-const ruimOp = () => { while (opruimen.length) opruimen.pop()!(); };
+export const ruimOp = () => { while (opruimen.length) opruimen.pop()!(); };
 
-function niceLengte(m: number) {
+export function niceLengte(m: number) {
   for (const x of [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000]) if (x >= m) return x;
   return 5000;
 }
 
-interface Kop { project: Project; klant: Klant | null; titel: string; nummer: string; schaal?: string; datum: string; versie: number; fase?: string; periode?: string; locatie?: string; wegbeheerder?: string }
+export interface Kop { project: Pick<Project, 'naam' | 'projectnummer' | 'opsteller'>; klant: Klant | null; titel: string; nummer: string; schaal?: string; datum: string; versie: number; fase?: string; periode?: string; locatie?: string; wegbeheerder?: string; /** Statusregel rechtsboven in het tekenhoofd; standaard de tekst voor losse verkeersplannen. */ status?: string }
 
 /** Tekenhoofd met de velden die wegbeheerders eisen: project, fase, versie, datum, tekeningnummer, opdrachtgever en een akkoordvak. */
-function tekenhoofd(doc: jsPDF, k: Kop) {
+export function tekenhoofd(doc: jsPDF, k: Kop) {
   const w = 190, h = 42, x = A3.w - RAND - w, y = A3.h - RAND - h;
   const k2 = x + 74, k3 = x + 138; // kolomgrenzen
   doc.setDrawColor(0); doc.setLineWidth(0.4); doc.setFillColor(255, 255, 255);
@@ -89,7 +97,7 @@ function tekenhoofd(doc: jsPDF, k: Kop) {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
   doc.text(k.titel, x + 3, y + 7);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7);
-  doc.text('Status: CONCEPT, ter beoordeling door de wegbeheerder', x + w - 3, y + 7, { align: 'right' });
+  doc.text(k.status ?? 'Status: CONCEPT, ter beoordeling door de wegbeheerder', x + w - 3, y + 7, { align: 'right' });
   const links = [
     ['Project', k.project.naam],
     ['Projectnr.', k.project.projectnummer || '-'],
@@ -115,7 +123,7 @@ function tekenhoofd(doc: jsPDF, k: Kop) {
 }
 
 /** Schematisch dwarsprofiel aan de werkzijde met maten: stroken, werkvak, veiligheidsruimte en resterende breedte. */
-function dwarsprofielBlok(doc: jsPDF, f: FaseUitwerking, x: number, y: number, w: number) {
+export function dwarsprofielBlok(doc: jsPDF, f: FaseUitwerking, x: number, y: number, w: number) {
   const r = f.ruimte;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text('Dwarsprofiel werkzijde (schematisch)', x, y); doc.setFont('helvetica', 'normal');
   const stroken = [
@@ -162,7 +170,7 @@ function dwarsprofielBlok(doc: jsPDF, f: FaseUitwerking, x: number, y: number, w
 }
 
 /** Opmerkingenblok links onder de tekening. */
-function opmerkingenBlok(doc: jsPDF, regels: string[], x: number, y: number, breedte: number, maxY: number) {
+export function opmerkingenBlok(doc: jsPDF, regels: string[], x: number, y: number, breedte: number, maxY: number) {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text('Opmerkingen', x, y); doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   let yy = y + 4;
@@ -173,7 +181,7 @@ function opmerkingenBlok(doc: jsPDF, regels: string[], x: number, y: number, bre
 }
 
 /** Straatnaam op de kaart bij het werkvak (BGT heeft zelf geen straatnamen). */
-function straatnaamLabel(doc: jsPDF, naam: string, punt: LngLat, op: Opname, kader: { x: number; y: number; w: number; h: number }) {
+export function straatnaamLabel(doc: jsPDF, naam: string, punt: LngLat, op: Opname, kader: { x: number; y: number; w: number; h: number }) {
   if (!naam) return;
   const [px, py] = op.project(punt);
   const x = kader.x + (px * kader.w) / op.px.w, y = kader.y + (py * kader.h) / op.px.h - 9;
@@ -186,7 +194,7 @@ function straatnaamLabel(doc: jsPDF, naam: string, punt: LngLat, op: Opname, kad
   doc.setFont('helvetica', 'normal'); doc.setDrawColor(0);
 }
 
-function noordpijl(doc: jsPDF, x: number, y: number) {
+export function noordpijl(doc: jsPDF, x: number, y: number) {
   doc.setFillColor(0, 0, 0);
   doc.triangle(x, y - 8, x - 3.5, y + 4, x + 3.5, y + 4, 'F');
   doc.setFontSize(9); doc.setFont('helvetica', 'bold');
@@ -194,7 +202,7 @@ function noordpijl(doc: jsPDF, x: number, y: number) {
   doc.setFont('helvetica', 'normal');
 }
 
-function schaalbalk(doc: jsPDF, x: number, y: number, mmPerMeter: number) {
+export function schaalbalk(doc: jsPDF, x: number, y: number, mmPerMeter: number) {
   const meters = niceLengte(40 / mmPerMeter);
   const len = meters * mmPerMeter;
   doc.setFillColor(0, 0, 0); doc.setDrawColor(0); doc.setLineWidth(0.3);
@@ -205,7 +213,7 @@ function schaalbalk(doc: jsPDF, x: number, y: number, mmPerMeter: number) {
   doc.text(`${meters} m`, x + len, y + 5.5, { align: 'center' });
 }
 
-async function tekenSymbolen(doc: jsPDF, symbolen: Symbool[], op: Opname, kader: { x: number; y: number; w: number; h: number }) {
+export async function tekenSymbolen(doc: jsPDF, symbolen: Symbool[], op: Opname, kader: { x: number; y: number; w: number; h: number }) {
   const sx = kader.w / op.px.w, sy = kader.h / op.px.h;
   const volgorde: Record<string, number> = { afzethek: 0, barrier: 0, schrikhek: 1, baken: 2, rijplaat: 1, loopplank: 1, flitslicht: 3, verkeerslicht: 4, verkeersregelaar: 4, pijlwagen: 4, keet: 1, bord: 5, tekst: 6 };
   const gesorteerd = [...symbolen].sort((a, b) => (volgorde[a.type] ?? 0) - (volgorde[b.type] ?? 0));
@@ -225,7 +233,7 @@ async function tekenSymbolen(doc: jsPDF, symbolen: Symbool[], op: Opname, kader:
   }
 }
 
-async function legenda(doc: jsPDF, symbolen: Symbool[], x: number, y: number, breedte: number, maxY = Infinity): Promise<number> {
+export async function legenda(doc: jsPDF, symbolen: Symbool[], x: number, y: number, breedte: number, maxY = Infinity): Promise<number> {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.text('Legenda', x, y); doc.setFont('helvetica', 'normal');
   y += 4;
   const soorten = new Map<string, Symbool>();
@@ -245,7 +253,7 @@ async function legenda(doc: jsPDF, symbolen: Symbool[], x: number, y: number, br
   return y;
 }
 
-function tabel(doc: jsPDF, startY: number, kop: string[], rijen: (string | number)[][], opties: { x?: number; breedte?: number; fontSize?: number } = {}) {
+export function tabel(doc: jsPDF, startY: number, kop: string[], rijen: (string | number)[][], opties: { x?: number; breedte?: number; fontSize?: number } = {}) {
   autoTable(doc, {
     startY, head: [kop], body: rijen.map((r) => r.map(String)),
     margin: { left: opties.x ?? 15, right: opties.breedte ? doc.internal.pageSize.getWidth() - (opties.x ?? 15) - opties.breedte : 15 },
@@ -256,7 +264,7 @@ function tabel(doc: jsPDF, startY: number, kop: string[], rijen: (string | numbe
   return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
 }
 
-class TekstPagina {
+export class TekstPagina {
   y = 20;
   constructor(public doc: jsPDF, public kop: string, public voet: string) {
     doc.addPage('a4', 'portrait');

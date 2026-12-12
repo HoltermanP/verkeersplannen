@@ -8,9 +8,10 @@ import { BRON_NAAM, legeBrondata, type BgtVlak, type Brondata, type Bronsleutel,
 import { bboxVan, deelLijn, type Bbox } from '../src/core/trace/ruimtelijk';
 import type { Wegbeheerdersoort } from '../src/core/types';
 
-const PDOK_NWB = 'https://api.pdok.nl/rws/nationaal-wegenbestand-wegen/ogc/v1/collections';
-const PDOK_BGT = 'https://api.pdok.nl/lv/bgt/ogc/v1/collections';
-const RWS = 'https://geo.rijkswaterstaat.nl/services/ogc/gdr';
+// De adressen zijn instelbaar, bijvoorbeeld om uitval van een bron na te bootsen of een eigen kopie te gebruiken.
+const PDOK_NWB = process.env.VP_BRON_NWB ?? 'https://api.pdok.nl/rws/nationaal-wegenbestand-wegen/ogc/v1/collections';
+const PDOK_BGT = process.env.VP_BRON_BGT ?? 'https://api.pdok.nl/lv/bgt/ogc/v1/collections';
+const RWS = process.env.VP_BRON_RWS ?? 'https://geo.rijkswaterstaat.nl/services/ogc/gdr';
 const CRS_RD = 'http://www.opengis.net/def/crs/EPSG/0/28992';
 const STUK = 400; // m tracé per bevraging
 const MARGE = { nwb: 80, bgt: 30, wkd: 80 };

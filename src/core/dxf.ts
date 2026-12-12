@@ -4,7 +4,7 @@ import { symboolOmschrijving } from './symbolen';
 import type { FaseUitwerking } from './plan';
 
 /** Eenvoudige DXF (R12, ASCII) in RD-coördinaten (meters) met lagen per objectsoort. */
-export function naarDXF(fasen: FaseUitwerking[]): string {
+export function naarDXF(fasen: { fase: Pick<FaseUitwerking['fase'], 'werkvak' | 'naam' | 'werkvakBreedte' | 'omleiding' | 'omleidingAdvies'>; symbolen: FaseUitwerking['symbolen'] }[]): string {
   const out: string[] = [];
   const g = (code: number, v: string | number) => out.push(String(code), String(v));
   const lagen = ['WERKVAK', 'OMLEIDING', 'BORDEN', 'BAKENS', 'AFZETTING', 'OVERIG', 'TEKST', 'OMLEIDING_VRACHT'];
@@ -27,7 +27,7 @@ export function naarDXF(fasen: FaseUitwerking[]): string {
       polyline('WERKVAK', pts);
       tekst('TEKST', pts[0], `Werkvak ${f.fase.naam} (${f.fase.werkvakBreedte} m)`);
     }
-    const oml = omleidingLijnen(f.fase);
+    const oml = omleidingLijnen(f.fase as FaseUitwerking['fase']);
     for (const l of oml.alle) polyline('OMLEIDING', l.map(naarRD));
     for (const l of oml.vracht) polyline('OMLEIDING_VRACHT', l.map(naarRD));
     for (const s of f.symbolen) {

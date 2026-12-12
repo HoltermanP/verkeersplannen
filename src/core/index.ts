@@ -30,3 +30,4 @@ export * from './trace/classificatie';
 export * from './trace/knelpunten';
 export * from './trace/fasering';
 export * from './trace/verwerk';
+export * from './trace/tekening';

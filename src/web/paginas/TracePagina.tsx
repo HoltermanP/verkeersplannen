@@ -4,6 +4,11 @@ import { Melding } from '../ui';
 import { tapi, type Plan } from '../trace/api';
 import { GebruikerBalk, MetLogin, useSessie } from '../trace/Sessie';
 import { ImportTab } from '../trace/ImportTab';
+import { WegvakkenTab } from '../trace/WegvakkenTab';
+import { KnelpuntenTab } from '../trace/KnelpuntenTab';
+import { FaseringTab } from '../trace/FaseringTab';
+import { UitvoerTab } from '../trace/UitvoerTab';
+import { ReviewTab } from '../trace/ReviewTab';
 import { STATUS_KLEUR } from './Traces';
 import '../trace/trace.css';
 
@@ -19,6 +24,11 @@ export interface TraceTabProps {
 
 const TABS = [
   ['import', '1. Tracé en gegevens'],
+  ['wegvakken', '2. Wegvakken'],
+  ['knelpunten', '3. Knelpunten'],
+  ['fasering', '4. Fasering'],
+  ['uitvoer', '5. Uitvoer'],
+  ['review', '6. Review'],
 ] as const;
 
 function Pagina() {
@@ -46,7 +56,13 @@ function Pagina() {
       <nav className="tabs">
         {TABS.map(([k, t]) => <NavLink key={k} to={`/trace/${trace.id}/${k}`} className={actief === k ? 'actief' : ''}>{t}</NavLink>)}
       </nav>
+      {trace.status !== 'vrijgegeven' && actief !== 'import' && <div className="concept-balk" style={{ marginBottom: 8 }}>CONCEPT: dit plan is nog niet vrijgegeven.</div>}
       {actief === 'import' && <ImportTab {...props} />}
+      {actief === 'wegvakken' && <WegvakkenTab {...props} />}
+      {actief === 'knelpunten' && <KnelpuntenTab {...props} />}
+      {actief === 'fasering' && <FaseringTab {...props} />}
+      {actief === 'uitvoer' && <UitvoerTab {...props} />}
+      {actief === 'review' && <ReviewTab {...props} />}
     </div>
   );
 }

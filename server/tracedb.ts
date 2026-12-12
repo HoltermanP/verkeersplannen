@@ -24,7 +24,8 @@ db.exec(`
 
 type Deel = 'trace_wegvakken' | 'trace_knelpunten' | 'trace_fasen';
 
-function delen<T extends { id: string }>(tabel: Deel) {
+/** perTrace: de id is alleen binnen een tracé uniek (fasen heten naar hun week), dus de sleutel in de tabel krijgt het tracé erbij. */
+function delen<T extends { id: string }>(tabel: Deel, perTrace = false) {
   return {
     van(traceId: string): T[] {
       return (db.prepare(`SELECT data FROM ${tabel} WHERE trace_id = ? ORDER BY volgorde`).all(traceId) as { data: string }[]).map((r) => JSON.parse(r.data));
@@ -36,7 +37,7 @@ function delen<T extends { id: string }>(tabel: Deel) {
     vervang(traceId: string, rijen: T[]) {
       db.prepare(`DELETE FROM ${tabel} WHERE trace_id = ?`).run(traceId);
       const ins = db.prepare(`INSERT INTO ${tabel} (id, trace_id, volgorde, data) VALUES (?, ?, ?, ?)`);
-      rijen.forEach((r, i) => ins.run(r.id, traceId, i, JSON.stringify(r)));
+      rijen.forEach((r, i) => ins.run(perTrace ? `${traceId}/${r.id}` : r.id, traceId, i, JSON.stringify(r)));
     },
     bewaar(r: T) {
       db.prepare(`UPDATE ${tabel} SET data = ? WHERE id = ?`).run(JSON.stringify(r), r.id);
@@ -46,7 +47,7 @@ function delen<T extends { id: string }>(tabel: Deel) {
 
 export const wegvakken = delen<Wegvak>('trace_wegvakken');
 export const knelpunten = delen<Knelpunt>('trace_knelpunten');
-export const fasen = delen<TraceFase>('trace_fasen');
+export const fasen = delen<TraceFase>('trace_fasen', true);
 
 export const traces = {
   alle(): Trace[] {

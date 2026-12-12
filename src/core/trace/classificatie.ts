@@ -38,13 +38,15 @@ export function omgevingVanWegvak(k: WegvakKenmerken): Omgeving {
  *  - sleuf (deels) in de rijbaan: werkvak ter breedte van de gemeten inname vanaf de rijbaankant.
  * Fiets- en voetpad komen uit de meting van de strook waarin de sleuf ligt.
  */
-export function ruimteVanWegvak(k: WegvakKenmerken, sleufBreedte: number): { ruimte: RuimteResultaat; omgeving: Omgeving; fase: { positie: 'berm' | 'rijbaan'; werkvakBreedte: number; zijde: 'rechts' } } | null {
+export function ruimteVanWegvak(k: WegvakKenmerken, sleufBreedte: number): { ruimte: RuimteResultaat; omgeving: Omgeving; fase: { positie: 'berm' | 'rijbaan'; werkvakBreedte: number; zijde: 'links' | 'rechts' } } | null {
   if (k.rijbaanBreedte.waarde === null || k.afstandTotRijbaan.waarde === null || k.diepteInRijbaan.waarde === null || k.binnenKom.waarde === null || !k.maxSnelheid.waarde) return null;
   const o = omgevingVanWegvak(k);
   const inRijbaan = k.diepteInRijbaan.waarde > 0;
+  // In de app betekent zijde 'rechts': het werk ligt rechts van de weg, de rijbaan dus links van het werkvak.
+  const zijde = k.rijbaanZijde.waarde === 'rechts' ? 'links' as const : 'rechts' as const;
   const fase = inRijbaan
-    ? { positie: 'rijbaan' as const, werkvakBreedte: k.diepteInRijbaan.waarde, zijde: 'rechts' as const }
-    : { positie: 'berm' as const, werkvakBreedte: sleufBreedte, zijde: 'rechts' as const };
+    ? { positie: 'rijbaan' as const, werkvakBreedte: k.diepteInRijbaan.waarde, zijde }
+    : { positie: 'berm' as const, werkvakBreedte: sleufBreedte, zijde };
   const h = <T,>(waarde: T) => ({ waarde, bron: 'open data' as const });
   o.profiel.bermBreedte = h(inRijbaan ? 0 : sleufBreedte + k.afstandTotRijbaan.waarde);
   o.profiel.trottoirBreedte = h(0);
