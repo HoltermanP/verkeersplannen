@@ -23,3 +23,7 @@ export * from './profiel/provincies';
 export * from './profiel/gemeenten';
 export * from './trace/types';
 export * from './trace/import';
+export * from './trace/brondata';
+export * from './trace/segmentatie';
+export * from './trace/beslistabel';
+export * from './trace/classificatie';

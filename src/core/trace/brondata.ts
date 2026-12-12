@@ -69,8 +69,10 @@ export interface Brondata {
   wegcategorie: WkdKenmerk<string>[];
   bgt: BgtVlak[];
   pois: Poi[];
+  /** Wegen waar een buslijn over rijdt (OpenStreetMap). */
+  busroutes: XY[][];
   uitval: Uitval[];
 }
 
-export const legeBrondata = (): Brondata => ({ opgehaald: '', nwb: [], snelheden: [], kommen: [], wegcategorie: [], bgt: [], pois: [], uitval: [] });
+export const legeBrondata = (): Brondata => ({ opgehaald: '', nwb: [], snelheden: [], kommen: [], wegcategorie: [], bgt: [], pois: [], busroutes: [], uitval: [] });
 export const valtUit = (b: Brondata, bron: Bronsleutel, s: number) => b.uitval.find((u) => u.bron === bron && s >= u.van - 1e-6 && s <= u.tot + 1e-6);

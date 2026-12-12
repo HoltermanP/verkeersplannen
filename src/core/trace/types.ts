@@ -113,6 +113,11 @@ export interface WegvakKenmerken {
   diepteInRijbaan: Kenmerk<number>;
   /** Aan welke kant van de sleuf de rijbaan ligt (tekenrichting). */
   rijbaanZijde: Kenmerk<'links' | 'rechts'>;
+  /** Breedte van de strook waarin de sleuf ligt (fietspad, voetpad, ...) en het grootste aaneengesloten deel dat ernaast overblijft (m). */
+  strookBreedte: Kenmerk<number>;
+  strookRest: Kenmerk<number>;
+  /** Rijdt er een buslijn over de weg? */
+  busroute: Kenmerk<boolean>;
   intensiteit: Kenmerk<number>; // mvt/u
   vrachtAandeel: Kenmerk<number>;
 }
@@ -137,6 +142,8 @@ export interface Classificatie {
   invoer: Record<string, number | string | boolean | null>;
   /** Weg moet dicht: omleiding nodig. */
   afsluiting: boolean;
+  /** Opmerkingen uit de meting voor de reviewer. */
+  opmerkingen?: string[];
 }
 
 export interface Override {
@@ -237,7 +244,7 @@ export interface TraceFase {
 export type Invoerveld =
   | 'wegtype' | 'snelheid' | 'binnenKom' | 'afstandTotRijbaan' | 'restRijbaan' | 'werkvakLengte' | 'pae' | 'intensiteit'
   | 'busOfVracht' | 'afsluitingToegestaan' | 'fietsGeraakt' | 'fietsvoorziening' | 'fietsRest' | 'ruimteTijdelijkFiets'
-  | 'voetGeraakt' | 'voetRest' | 'ruimteTijdelijkVoet' | 'autoMaatregel' | 'zorgNabij';
+  | 'voetGeraakt' | 'voetRest' | 'ruimteTijdelijkVoet' | 'autoMaatregel';
 
 export type Operator = '=' | '!=' | '<' | '<=' | '>' | '>=';
 

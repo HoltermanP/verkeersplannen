@@ -22,6 +22,7 @@ const ids = new Set(data.nwb.map((w) => w.id));
 data.snelheden = data.snelheden.filter((k) => ids.has(k.wvk));
 data.kommen = data.kommen.filter((k) => ids.has(k.wvk));
 data.wegcategorie = data.wegcategorie.filter((k) => ids.has(k.wvk));
+data.busroutes = data.busroutes.filter((l) => nabij(l, 60));
 data.pois = data.pois.filter((p) => dichtstOpLijn(p.positie, trace).afstand <= 400);
 const tekst = JSON.stringify(data);
 writeFileSync(new URL('../tests/fixtures/brondata-hattem.json', import.meta.url), tekst);

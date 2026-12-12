@@ -80,7 +80,7 @@ async function metLimiet<T>(taken: (() => Promise<T>)[], tegelijk = 6): Promise<
 }
 
 /** Voert een Overpass-query uit en geeft de elementen terug (in de server: de bestaande proxy /api/osm). */
-export type OsmVraag = (query: string) => Promise<{ lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[]>;
+export type OsmVraag = (query: string) => Promise<{ type?: string; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] }[]>;
 
 export async function haalBrondata(traceRD: XY[], osm: OsmVraag, voortgang: (tekst: string) => void = () => {}): Promise<Brondata> {
   const data = legeBrondata();
@@ -148,18 +148,19 @@ async function haalPois(traceRD: XY[], L: number, osm: OsmVraag, data: Brondata,
   const b = bboxVan(traceRD);
   const [w, z] = naarWGS([b[0] - 350, b[1] - 350]), [o, nrd] = naarWGS([b[2] + 350, b[3] + 350]);
   const vak = `${z.toFixed(5)},${w.toFixed(5)},${nrd.toFixed(5)},${o.toFixed(5)}`;
-  const query = `[out:json][timeout:40];(node["highway"="bus_stop"](${vak});nwr["amenity"~"^(school|kindergarten|childcare|college)$"](${vak});nwr["amenity"~"^(hospital|clinic|nursing_home)$"](${vak});nwr["social_facility"="nursing_home"](${vak}););out tags center;`;
+  const query = `[out:json][timeout:40];(node["highway"="bus_stop"](${vak});nwr["amenity"~"^(school|kindergarten|childcare|college)$"](${vak});nwr["amenity"~"^(hospital|clinic|nursing_home)$"](${vak});nwr["social_facility"="nursing_home"](${vak}););out tags center;rel["route"~"^(bus|trolleybus)$"](${vak});way(r)["highway"](${vak});out geom;`;
   try {
     const elementen = await osm(query);
     const pois: Poi[] = [];
     for (const e of elementen) {
+      if (e.type === 'way' && e.geometry && e.tags?.highway) { data.busroutes.push(e.geometry.map((g) => naarRD([g.lon, g.lat]).map((x) => Math.round(x * 10) / 10) as XY)); continue; }
       const lon = e.lon ?? e.center?.lon, lat = e.lat ?? e.center?.lat, t = e.tags ?? {};
       if (lon === undefined || lat === undefined) continue;
       const soort = t.highway === 'bus_stop' ? 'bushalte' as const : /school|kindergarten|childcare|college/.test(t.amenity ?? '') ? 'school' as const : 'zorginstelling' as const;
       const naam = t.name ?? { bushalte: 'Bushalte', school: t.amenity === 'school' ? 'School' : 'Kinderopvang/onderwijs', zorginstelling: 'Zorginstelling' }[soort];
       pois.push({ soort, naam, positie: naarRD([lon, lat]).map((x) => Math.round(x * 10) / 10) as XY, bron: 'OpenStreetMap' });
     }
-    voortgang(`${BRON_NAAM.osm}: ${pois.length} haltes, scholen en zorginstellingen`);
+    voortgang(`${BRON_NAAM.osm}: ${pois.length} haltes, scholen en zorginstellingen, ${data.busroutes.length} wegen met een buslijn`);
     return pois;
   } catch (e) {
     data.uitval.push({ bron: 'osm', van: 0, tot: L, tekst: (e as Error).message });
