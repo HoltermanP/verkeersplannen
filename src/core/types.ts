@@ -178,6 +178,8 @@ export interface Fase {
   naam: string;
   /** Getekende hartlijn van het werkvak. */
   werkvak: LngLat[];
+  /** Wegverloop vóór en na het werkvak (uit het NWB); zonder dit tekent de plaatsing rechtdoor in het verlengde van het werkvak. */
+  aanloop?: import('./aanloop').Aanloop;
   positie: Werkpositie;
   zijde: 'links' | 'rechts' | 'midden';
   werkvakBreedte: number;

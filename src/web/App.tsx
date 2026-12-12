@@ -7,6 +7,9 @@ import { KlantIntake } from './paginas/KlantIntake';
 import { Over } from './paginas/Over';
 import { Tarieven } from './paginas/Tarieven';
 import { Facturen } from './paginas/Facturen';
+import { Traces } from './paginas/Traces';
+import { TracePagina } from './paginas/TracePagina';
+import { BeslistabelPagina, GebruikersPagina } from './paginas/TraceBeheer';
 
 export function App() {
   const loc = useLocation();
@@ -23,6 +26,7 @@ export function App() {
         <div className="logo">Verkeersplannen</div>
         <nav>
           <NavLink to="/" end>Projecten</NavLink>
+          <NavLink to="/traces">Tracéplannen</NavLink>
           <NavLink to="/klanten">Klanten</NavLink>
           <NavLink to="/facturen">Facturen</NavLink>
           <NavLink to="/tarieven">Tarieven</NavLink>
@@ -34,6 +38,10 @@ export function App() {
         <Routes>
           <Route path="/" element={<Projecten />} />
           <Route path="/project/:id/*" element={<ProjectPagina />} />
+          <Route path="/traces" element={<Traces />} />
+          <Route path="/trace/:id/*" element={<TracePagina />} />
+          <Route path="/beheer/beslistabel" element={<BeslistabelPagina />} />
+          <Route path="/beheer/gebruikers" element={<GebruikersPagina />} />
           <Route path="/klanten" element={<Klanten />} />
           <Route path="/facturen" element={<Facturen />} />
           <Route path="/tarieven" element={<Tarieven />} />

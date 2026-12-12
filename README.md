@@ -75,3 +75,29 @@ Zie ook het scherm *Over en aannames* in de app.
 - Intensiteiten zijn kentallen; snelheid uit OpenStreetMap (NDW Wegkenmerken nog niet gekoppeld).
 - Omleidingen voor autoverkeer worden berekend over OpenStreetMap; intensiteiten op de omleidingsroute zijn kentallen per wegtype (geen tellingen), en afslagverboden, tijdelijke afsluitingen en andere werken zijn niet meegenomen. Fietsomleidingen teken je met de hand. Melvin-indienen gaat handmatig.
 - Automatisch uitlezen van lokale richtlijnen (CVDR/Gemeenteblad, AI) volgt in fase 2. Rijkswegen (96a) vallen buiten scope.
+
+## Tracéplannen
+
+Verkeersplan voor graafwerk over meerdere kilometers langs de weg (kabels en leidingen). Te vinden onder **Tracéplannen** in de kopbalk; losse verkeersplannen werken zoals voorheen.
+
+Werkwijze in de app:
+
+1. **Tracé en gegevens**: upload de hartlijn van de sleuf (GeoJSON, KML of ASCII-DXF, RD New of WGS84) of teken hem op de kaart. Vul sleufbreedte, zijde, dagproductie, startdatum en maximale werkvaklengte in.
+2. **Wegvakken**: "Tracé verwerken" haalt NWB en BGT (PDOK), maximumsnelheden en Wegkenmerkendatabase (Rijkswaterstaat) en OpenStreetMap op, deelt het tracé op in wegvakken waar de wegkenmerken wijzigen en geeft elk wegvak een maatregeltype uit de beslistabel. Past er geen regel of ontbreekt een brongegeven, dan staat het wegvak op "handmatig beoordelen". De app gokt niet.
+3. **Knelpunten**: kruispunten, rotondes, wegkruisingen (open ontgraving of boring, per kruising te kiezen), pers- en ontvangstkuipen, inritten, bushaltes, scholen, zorginstellingen en wegvakken waar de weg dicht moet. Elk knelpunt heeft een detailtekening met dezelfde symbolen en plaatsing als de losse verkeersplannen.
+4. **Fasering**: per week op basis van dagproductie en startdatum, met conflicten (bijvoorbeeld twee gelijktijdige afsluitingen waarvan de ene op de omleidingsroute van de andere ligt).
+5. **Uitvoer**: PDF en DXF voor het hele tracé en per wegbeheerder. Zolang het plan niet is vrijgegeven staat op elk blad het watermerk CONCEPT.
+6. **Review**: concept, in review, vrijgegeven. Een reviewer beoordeelt elk wegvak en elk knelpunt, kan het maatregeltype overschrijven en een tekening aanpassen (toelichting verplicht) en geeft het plan vrij. De server legt vast wie wat wanneer wijzigde en met welke versie van de beslistabel, en geeft bij vrijgave een kenmerk af dat op de PDF staat.
+
+Voor tracéplannen is inloggen nodig. Bij het eerste gebruik maak je een beheerder aan; meer gebruikers en rollen (opsteller, reviewer, beheerder) beheer je onder Tracéplannen, "Gebruikers en prijzen". Daar staan ook de bedragen voor de prijsindicatie (per kilometer en per knelpunt, alleen zichtbaar voor beheerders). De beslistabel staat in de database met een versienummer; een beheerder maakt een nieuwe versie onder "Beslistabel". Een versie waarmee een plan is gemaakt wordt niet meer gewijzigd.
+
+Borden en afzetting vóór en na een werkvak volgen het wegverloop uit het NWB (`src/core/aanloop.ts`), bij losse verkeersplannen en bij tracéplannen. Eindigt de weg binnen de nadering op een kruising zonder doorgaande richting of loopt hij dood, dan stopt de afzetting daar en komen de borden bij de kruising te staan met de aantekening dat ze per tak geplaatst moeten worden. De app verdeelt ze niet zelf over de takken. Is het NWB niet bereikbaar, dan tekent de plaatsing in het verlengde van het werkvak, zoals voorheen. Controle op een echte plek: `npx tsx scripts/toon-aanloop.ts "216265,501370" 157`.
+
+Bekende beperkingen:
+
+- De beslistabel bevat alleen de regels die al in de app zaten (landelijke basis). Afwijkende eisen van een gemeente zijn niet verwerkt; regels met status "nog te verifiëren" zijn zichtbaar gemarkeerd.
+- De intensiteit is een kental per wegtype, geen telling. Fietsstroken op de rijbaan zijn niet uit de BGT af te leiden.
+- De plaats van pers- en ontvangstkuip is een aanname (3 m voor en na de kruisende weg). Een weg op een viaduct of in een tunnel wordt als wegkruising gemeld; de reviewer beoordeelt dat.
+- Het watermerk wordt in de browser gezet op basis van de status bij de server. De app dient niets in bij wegbeheerders en maakt geen BLVC-plan.
+
+Instellingen (omgevingsvariabelen): `VP_WEB_PORT` (poort van de webapp bij ontwikkelen), `VP_BRON_NWB`, `VP_BRON_BGT` en `VP_BRON_RWS` (adres van de bronnen, bijvoorbeeld om uitval na te bootsen). De tests gebruiken vaste testgeometrie en een opgenomen kopie van de brongegevens (`tests/fixtures`), geen live bronnen.

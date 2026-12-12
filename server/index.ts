@@ -5,6 +5,9 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { Factuur, GebiedProfiel, GemeenteProfiel, Instellingen, Intake, Klant, LngLat, Project } from '../src/core';
 import { db, DB_PAD, nu, tabel } from './db';
+import { registreerAuth } from './auth';
+import { registreerTrace } from './trace';
+import { registreerReview } from './review';
 
 const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
 const klanten = tabel<Klant>('klanten');
@@ -208,6 +211,11 @@ app.post<{ Body: { query: string } }>('/api/osm', async (req, rep) => {
     return rep.code(502).send({ fout: `OpenStreetMap (Overpass) niet bereikbaar: ${fouten.join('; ')}. Probeer het later opnieuw of vul snelheid, OV en scholen handmatig in.` });
   }
 });
+
+// ---------- Tracéplannen en login ----------
+registreerAuth(app);
+registreerTrace(app);
+registreerReview(app);
 
 // ---------- Webapp (productie) ----------
 const dist = resolve('dist');

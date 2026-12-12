@@ -1,0 +1,206 @@
+// Knelpuntdetectie: plekken langs het tracé die maatwerk vragen en een eigen detailtekening krijgen.
+// Zuivere functie van tracé + brondata + wegvakken. De maatregel op een knelpunt is maatwerk van de
+// verkeerskundige; de app stelt er zelf geen voor (behalve het type van het wegvak bij een afsluiting).
+
+import { Wegennet } from '../aanloop';
+import { Lijn, naarWGS, type XY } from '../geo';
+import type { LngLat } from '../types';
+import { BRON_NAAM, type Brondata, type NwbWegvak } from './brondata';
+import { deelLijn, dichtstOpLijn, hoekTussen, snijpunten } from './ruimtelijk';
+import { Bronindex, isAutoweg, isRotonde } from './segmentatie';
+import { geldendType, type Knelpunt, type KnelpuntSoort, type KruisingMethode, type TraceInvoer, type Wegvak } from './types';
+
+/** Afstand (m) waarbinnen een rotonde of kruispunt bij het tracé hoort. */
+export const NABIJ_KRUISPUNT = 25;
+/** Ruimte (m) voor en na een knelpunt die op de detailtekening komt. */
+export const MARGE_TEKENING = 15;
+/** Afstand (m) van de pers- en ontvangstkuip tot de kant van de gekruiste rijbaan. */
+export const KUIP_AFSTAND = 3;
+
+type Ruw = Pick<Knelpunt, 'sleutel' | 'soort' | 'naam' | 'station' | 'van' | 'tot' | 'toelichting' | 'bron'> & { punt?: XY; kruising?: string; methode?: KruisingMethode; maatregel?: Knelpunt['maatregel'] };
+
+export function detecteerKnelpunten(
+  traceRD: XY[], invoer: TraceInvoer, methodes: Record<string, KruisingMethode>, data: Brondata, wegvakken: Wegvak[],
+  vorige: Knelpunt[] = [], nieuweId: () => string = () => crypto.randomUUID(),
+): Knelpunt[] {
+  const lijn = new Lijn(traceRD);
+  const L = lijn.lengte;
+  const index = new Bronindex(data);
+  const ruw: Ruw[] = [];
+  const m = (x: number) => Math.round(x);
+
+  // Loop het tracé per meter af: strook onder de hartlijn (voor inritten en de breedte van gekruiste rijbanen).
+  const n = Math.max(1, Math.round(L));
+  const strook: string[] = [];
+  for (let i = 0; i <= n; i++) strook.push(index.strookOp(lijn.punt((L * i) / n))?.strook ?? 'leeg');
+  const st = (i: number) => (L * i) / n;
+  const idx = (s: number) => Math.max(0, Math.min(n, Math.round((s / L) * n)));
+
+  // ---------- Rotondes ----------
+  const ring = data.nwb.filter(isRotonde);
+  const groep = new Map<number, number>(); // knoop -> rotondenummer
+  const rotondes: NwbWegvak[][] = [];
+  for (const w of ring) {
+    const bij = [groep.get(w.jteBegin), groep.get(w.jteEind)].filter((x): x is number => x !== undefined);
+    const doel = bij[0] ?? rotondes.push([]) - 1;
+    if (bij.length === 2 && bij[0] !== bij[1]) { for (const x of rotondes[bij[1]]) { rotondes[doel].push(x); groep.set(x.jteBegin, doel); groep.set(x.jteEind, doel); } rotondes[bij[1]] = []; }
+    rotondes[doel].push(w);
+    groep.set(w.jteBegin, doel); groep.set(w.jteEind, doel);
+  }
+  const rotondeBereik: [number, number][] = [];
+  for (const r of rotondes.filter((x) => x.length)) {
+    const pts = r.flatMap((w) => w.lijn);
+    const midden: XY = [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+    const dicht = dichtstOpLijn(midden, lijn.pts);
+    const straal = Math.max(...pts.map((p) => Math.hypot(p[0] - midden[0], p[1] - midden[1])));
+    if (dicht.afstand > straal + NABIJ_KRUISPUNT) continue;
+    // deel van het tracé binnen het bereik van de rotonde
+    let van = Infinity, tot = -Infinity;
+    for (let i = idx(dicht.station - straal - 60); i <= idx(dicht.station + straal + 60); i++) {
+      const p = lijn.punt(st(i));
+      if (Math.hypot(p[0] - midden[0], p[1] - midden[1]) <= straal + NABIJ_KRUISPUNT) { van = Math.min(van, st(i)); tot = Math.max(tot, st(i)); }
+    }
+    if (van > tot) continue;
+    const namen = [...new Set(r.map((w) => w.straat).filter(Boolean))];
+    rotondeBereik.push([van, tot]);
+    ruw.push({ sleutel: `rotonde:${Math.min(...r.map((w) => w.id))}`, soort: 'rotonde', naam: `Rotonde ${namen.slice(0, 2).join(' / ')}`, station: dicht.station, van, tot, bron: BRON_NAAM.nwb,
+      toelichting: `Het tracé loopt over ${m(tot - van)} m langs de rotonde (${r[0].bst === 'TRB' ? 'turborotonde' : r[0].bst === 'MRB' ? 'minirotonde' : 'rotonde'}). Fasering per tak en de doorgang voor fietsers en voetgangers uitwerken.` });
+  }
+  const inRotonde = (s: number) => rotondeBereik.some(([a, b]) => s >= a - 5 && s <= b + 5);
+
+  // ---------- Wegkruisingen: het tracé kruist een weg ----------
+  const kruisingen: { station: number; w: NwbWegvak; hoek: number }[] = [];
+  for (const w of data.nwb) {
+    if (!isAutoweg(w) || isRotonde(w)) continue;
+    for (const x of snijpunten(lijn.pts, w.lijn)) kruisingen.push({ station: x.stationA, w, hoek: hoekTussen(lijn.richting(x.stationA), x.richtingB) });
+  }
+  kruisingen.sort((a, b) => a.station - b.station);
+  const clusters: (typeof kruisingen)[] = [];
+  for (const k of kruisingen) {
+    const l = clusters[clusters.length - 1];
+    if (l && k.station - l[l.length - 1].station <= 25 && (l.some((x) => x.w.straat === k.w.straat) || k.station - l[l.length - 1].station <= 8)) l.push(k); else clusters.push([k]);
+  }
+  const kruisingBereik: [number, number][] = [];
+  for (const c of clusters) {
+    // breedte van de gekruiste rijbaan langs het tracé, uit de BGT
+    let a = idx(c[0].station), b = idx(c[c.length - 1].station);
+    while (a > 0 && strook[a - 1] === 'rijbaan' && c[0].station - st(a - 1) <= 20) a--;
+    while (b < n && strook[b + 1] === 'rijbaan' && st(b + 1) - c[c.length - 1].station <= 20) b++;
+    const van = Math.min(st(a), c[0].station - 2), tot = Math.max(st(b), c[c.length - 1].station + 2);
+    const straat = [...new Set(c.map((x) => x.w.straat).filter(Boolean))].join(' / ') || 'naamloze weg';
+    const sleutel = `kruising:${[...new Set(c.map((x) => x.w.id))].sort((x, y) => x - y).join('-')}`;
+    const methode = methodes[sleutel] ?? invoer.standaardMethode;
+    const station = (c[0].station + c[c.length - 1].station) / 2;
+    const schuin = Math.min(...c.map((x) => x.hoek)) < 30 ? ' Het tracé kruist de weg onder een kleine hoek.' : '';
+    const bij = inRotonde(station) ? ' De kruising ligt op een tak van de rotonde.' : '';
+    kruisingBereik.push([van, tot]);
+    if (methode === 'open') {
+      ruw.push({ sleutel, kruising: sleutel, methode, soort: 'wegkruising open', naam: `Kruising ${straat} (open ontgraving)`, station, van, tot, bron: `${BRON_NAAM.nwb}, wegvak ${c[0].w.id}`,
+        toelichting: `Het tracé kruist ${straat} over ${m(tot - van)} m in open ontgraving.${schuin}${bij} De gekruiste weg gaat (deels) dicht: fasering in helften of afsluiting met omleiding uitwerken.` });
+    } else {
+      const kuip = (soort: 'perskuip' | 'ontvangstkuip', s: number): Ruw => ({ sleutel: `${sleutel}:${soort}`, kruising: sleutel, methode, soort, naam: `${soort === 'perskuip' ? 'Perskuip' : 'Ontvangstkuip'} boring ${straat}`, station: s, van: s - 3, tot: s + 3, bron: `${BRON_NAAM.nwb}, wegvak ${c[0].w.id}`,
+        toelichting: `${soort === 'perskuip' ? 'Perskuip' : 'Ontvangstkuip'} van de boring onder ${straat} (${m(tot - van)} m), ${KUIP_AFSTAND} m uit de kant van de rijbaan.${bij} Opstelruimte voor de boorinstallatie en de aan- en afvoer uitwerken; de plaats van de kuip is een aanname van de app.` });
+      ruw.push(kuip('perskuip', Math.max(0, van - KUIP_AFSTAND)), kuip('ontvangstkuip', Math.min(L, tot + KUIP_AFSTAND)));
+    }
+  }
+
+  // ---------- Kruispunten waar het tracé langs loopt zonder de zijweg te kruisen ----------
+  const graad = new Map<number, { n: number; p: XY; straten: Set<string> }>();
+  for (const w of data.nwb) {
+    if (!isAutoweg(w) || isRotonde(w)) continue;
+    for (const [jte, p] of [[w.jteBegin, w.lijn[0]], [w.jteEind, w.lijn[w.lijn.length - 1]]] as [number, XY][]) {
+      if (groep.has(jte)) continue; // aansluiting op een rotonde
+      const g = graad.get(jte) ?? { n: 0, p, straten: new Set<string>() };
+      g.n++; if (w.straat) g.straten.add(w.straat);
+      graad.set(jte, g);
+    }
+  }
+  const kruispunten = [...graad.entries()].filter(([, g]) => g.n >= 3).map(([jte, g]) => ({ jte, g, d: dichtstOpLijn(g.p, lijn.pts) }))
+    .filter((x) => x.d.afstand <= NABIJ_KRUISPUNT && !inRotonde(x.d.station) && !kruisingBereik.some(([a, b]) => x.d.station >= a - 30 && x.d.station <= b + 30))
+    .sort((a, b) => a.d.station - b.d.station);
+  let laatste = -Infinity;
+  for (const k of kruispunten) {
+    if (k.d.station - laatste <= 30) continue; // gescheiden rijbanen: één kruispunt
+    laatste = k.d.station;
+    ruw.push({ sleutel: `kruispunt:${k.jte}`, soort: 'kruispunt', naam: `Kruispunt ${[...k.g.straten].slice(0, 2).join(' / ')}`, station: k.d.station, van: k.d.station - 10, tot: k.d.station + 10, bron: BRON_NAAM.nwb,
+      toelichting: `Kruispunt op ${m(k.d.afstand)} m van de sleuf; het tracé kruist de zijweg niet. Uitzicht en afslaand verkeer langs het werkvak beoordelen.` });
+  }
+
+  // ---------- Inritten ----------
+  for (let i = 0; i <= n; i++) {
+    if (strook[i] !== 'inrit') continue;
+    let j = i;
+    while (j < n && strook[j + 1] === 'inrit') j++;
+    const van = st(i), tot = st(j);
+    ruw.push({ sleutel: `inrit:${Math.round((van + tot) / 10) * 5}`, soort: 'inrit', naam: 'Inrit', station: (van + tot) / 2, van, tot, bron: BRON_NAAM.bgt,
+      toelichting: `De sleuf kruist een inrit over ${Math.max(1, m(tot - van))} m. Bereikbaarheid regelen (rijplaten of werken in overleg met de gebruiker).` });
+    i = j;
+  }
+
+  // ---------- Bushaltes, scholen en zorginstellingen ----------
+  const gezien = new Map<string, Ruw & { afstand: number }>();
+  for (const p of data.pois) {
+    const d = dichtstOpLijn(p.positie, lijn.pts);
+    const grens = p.soort === 'bushalte' ? invoer.afstandBushalte : invoer.afstandSchoolZorg;
+    if (d.afstand > grens) continue;
+    const k = `${p.soort}:${p.naam}:${Math.round(d.station / (p.soort === 'bushalte' ? 30 : 150))}`;
+    const oud = gezien.get(k);
+    if (oud && oud.afstand <= d.afstand) continue;
+    const tekst = p.soort === 'bushalte'
+      ? `Bushalte op ${m(d.afstand)} m van de sleuf (grens ${invoer.afstandBushalte} m). Tijdelijke halte of opheffing afstemmen met de vervoerder.`
+      : `${p.soort === 'school' ? 'School of kinderopvang' : 'Zorginstelling'} op ${m(d.afstand)} m van de sleuf (grens ${invoer.afstandSchoolZorg} m). ${p.soort === 'school' ? 'Looproutes en breng- en haaltijden meenemen.' : 'Bereikbaarheid voor ambulance en minder mobiele voetgangers borgen.'}`;
+    gezien.set(k, { sleutel: `${p.soort}:${p.naam}:${Math.round(p.positie[0])}:${Math.round(p.positie[1])}`, soort: p.soort, naam: p.soort === 'bushalte' ? `Bushalte ${p.naam === 'Bushalte' ? '' : p.naam}`.trim() : p.naam, station: d.station, van: d.station - 10, tot: d.station + 10, punt: p.positie, bron: p.bron, toelichting: tekst, afstand: d.afstand });
+  }
+  ruw.push(...gezien.values());
+
+  // ---------- Afsluitingen: wegvakken waar de weg dicht moet ----------
+  const dicht = (w: Wegvak) => (w.override ? ['A5', 'A6'].includes(w.override.type.auto) : w.classificatie.afsluiting);
+  for (let i = 0; i < wegvakken.length; i++) {
+    if (!dicht(wegvakken[i])) continue;
+    let j = i;
+    while (j + 1 < wegvakken.length && dicht(wegvakken[j + 1]) && wegvakken[j + 1].kenmerken.wegbeheerder.waarde?.naam === wegvakken[i].kenmerken.wegbeheerder.waarde?.naam) j++;
+    const van = wegvakken[i].van, tot = wegvakken[j].tot;
+    // valt het stuk grotendeels binnen een rotonde of wegkruising, dan dekt dat knelpunt het al
+    let gedekt = 0;
+    for (let s = van; s <= tot; s += 1) if (inRotonde(s) || kruisingBereik.some(([a, b]) => s >= a - 5 && s <= b + 5)) gedekt++;
+    if (gedekt < 0.7 * (tot - van + 1)) {
+      const w = wegvakken[i], type = geldendType(w);
+      const straat = w.kenmerken.straat.waarde ?? 'de weg';
+      ruw.push({ sleutel: `afsluiting:${Math.round(van / 10) * 10}`, soort: 'afsluiting', naam: `Afsluiting ${straat}`, station: (van + tot) / 2, van, tot, bron: 'Classificatie', maatregel: type,
+        toelichting: `Over ${m(tot - van)} m blijft te weinig rijbaan over (${w.classificatie.invoer.restRijbaan ?? '?'} m): ${type?.auto === 'A5' ? 'één richting wordt omgeleid' : 'de weg moet dicht'}. Omleidingsroute nodig.` });
+    }
+    i = j;
+  }
+
+  // ---------- Opmaken ----------
+  ruw.sort((a, b) => a.station - b.station);
+  // wegverloop bij elk knelpunt: alleen rijbanen, en alleen als het NWB er is
+  const net = data.nwb.length ? new Wegennet(data.nwb.filter(isAutoweg).map((w) => w.lijn)) : null;
+  return ruw.map((r): Knelpunt => {
+    const oud = vorige.find((v) => v.sleutel === r.sleutel);
+    const sw = Math.max(0, Math.min(L - 0.01, r.station));
+    const w = wegvakken.find((x) => sw >= x.van && sw <= x.tot) ?? null;
+    const van = Math.max(0, r.van), tot = Math.min(L, r.tot);
+    const stuk = deelLijn(lijn.pts, Math.max(0, van - MARGE_TEKENING), Math.min(L, tot + MARGE_TEKENING));
+    return {
+      id: oud?.id ?? nieuweId(), sleutel: r.sleutel, soort: r.soort, naam: r.naam, station: r.station, van, tot,
+      positie: naarWGS(r.punt ?? lijn.punt(r.station)) as LngLat, wegvakId: w?.id ?? null, wegbeheerder: w?.kenmerken.wegbeheerder.waarde?.naam ?? 'onbekend',
+      toelichting: r.toelichting, bron: r.bron, kruising: r.kruising, methode: r.methode, werkvak: stuk.map(naarWGS) as LngLat[],
+      aanloop: net?.aanloop(stuk.map(naarWGS) as LngLat[], BRON_NAAM.nwb),
+      maatregel: oud?.aangepast ? oud.maatregel : r.maatregel ?? null, symbolen: oud?.symbolen ?? [],
+      omleiding: oud?.omleiding, omleidingLijn: oud?.omleidingLijn, aangepast: oud?.aangepast, beoordeeld: oud?.beoordeeld,
+    };
+  });
+}
+
+/** Kruisingen waarvoor een methode gekozen kan worden: sleutel, naam en gekozen methode. */
+export function kruisingenVan(knelpunten: Knelpunt[]): { sleutel: string; naam: string; methode: KruisingMethode; station: number }[] {
+  const uit = new Map<string, { sleutel: string; naam: string; methode: KruisingMethode; station: number }>();
+  for (const k of knelpunten) {
+    if (!k.kruising || !k.methode || uit.has(k.kruising)) continue;
+    uit.set(k.kruising, { sleutel: k.kruising, naam: k.naam.replace(/^(Kruising|Perskuip boring|Ontvangstkuip boring) /, '').replace(/ \(open ontgraving\)$/, ''), methode: k.methode, station: k.station });
+  }
+  return [...uit.values()];
+}
+
+export const KNELPUNT_SOORTEN: KnelpuntSoort[] = ['rotonde', 'kruispunt', 'wegkruising open', 'perskuip', 'ontvangstkuip', 'inrit', 'bushalte', 'school', 'zorginstelling', 'afsluiting'];

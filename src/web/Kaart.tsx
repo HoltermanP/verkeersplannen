@@ -28,6 +28,12 @@ export interface KaartProps {
   onVerplaats?: (id: string, p: LngLat) => void;
   onSelecteer?: (id: string | null) => void;
   onKlik?: (p: LngLat) => void;
+  /** Vrije gekleurde lijnen (tracéplan: wegvakken per maatregeltype of fase). */
+  lijnen?: { id: string; lijn: LngLat[]; kleur: string; breedte?: number; gekozen?: boolean }[];
+  /** Vrije gekleurde punten (tracéplan: knelpunten). */
+  markeringen?: { id: string; positie: LngLat; kleur: string; gekozen?: boolean }[];
+  onLijnKlik?: (id: string) => void;
+  onMarkeringKlik?: (id: string) => void;
 }
 
 export interface KaartHandle {
@@ -100,7 +106,7 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
     m.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-left');
     m.on('load', () => {
       const lagen = () => {
-        for (const id of ['werkvak-vlak', 'werkvak-lijn', 'omleiding', 'omleiding-vracht', 'tekenen', 'tekenen-punten', 'poi', 'gebieden']) {
+        for (const id of ['werkvak-vlak', 'werkvak-lijn', 'omleiding', 'omleiding-vracht', 'tekenen', 'tekenen-punten', 'poi', 'gebieden', 'vrije-lijnen', 'vrije-punten']) {
           if (!m.getSource(id)) m.addSource(id, { type: 'geojson', data: leeg });
         }
         const add = (l: Parameters<MLMap['addLayer']>[0]) => { if (!m.getLayer(l.id)) m.addLayer(l); };
@@ -111,6 +117,9 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
         add({ id: 'omleiding', type: 'line', source: 'omleiding', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': OMLEIDING_KLEUR.alle, 'line-width': 6, 'line-opacity': 0.85 } });
         add({ id: 'omleiding-vracht', type: 'line', source: 'omleiding-vracht', layout: { 'line-join': 'round' }, paint: { 'line-color': OMLEIDING_KLEUR.vracht, 'line-width': 3, 'line-dasharray': [2.5, 1.5] } });
         add({ id: 'poi', type: 'circle', source: 'poi', paint: { 'circle-radius': 6, 'circle-color': ['match', ['get', 'soort'], 'bushalte', '#1a5fb4', 'school', '#26a269', 'kinderopvang/onderwijs', '#26a269', 'onderwijs (BAG)', '#26a269', '#c01c28'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+        add({ id: 'vrije-lijnen-rand', type: 'line', source: 'vrije-lijnen', filter: ['get', 'gekozen'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#111', 'line-width': ['+', ['get', 'breedte'], 5] } });
+        add({ id: 'vrije-lijnen', type: 'line', source: 'vrije-lijnen', layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'kleur'], 'line-width': ['get', 'breedte'] } });
+        add({ id: 'vrije-punten', type: 'circle', source: 'vrije-punten', paint: { 'circle-radius': ['case', ['get', 'gekozen'], 10, 7], 'circle-color': ['get', 'kleur'], 'circle-stroke-color': ['case', ['get', 'gekozen'], '#111', '#fff'], 'circle-stroke-width': 2 } });
         add({ id: 'tekenen', type: 'line', source: 'tekenen', paint: { 'line-color': '#0b57d0', 'line-width': 3 } });
         add({ id: 'tekenen-punten', type: 'circle', source: 'tekenen-punten', paint: { 'circle-radius': 5, 'circle-color': '#0b57d0', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
       };
@@ -123,6 +132,14 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
       const pt: LngLat = [e.lngLat.lng, e.lngLat.lat];
       if (p.tekenen) { setTekenPunten((x) => [...x, pt]); return; }
       if (p.plaatsen && p.onPlaats) { p.onPlaats(pt); return; }
+      if (p.onMarkeringKlik || p.onLijnKlik) {
+        const r = 6;
+        const vak: [[number, number], [number, number]] = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
+        const punt = p.onMarkeringKlik && m.getLayer('vrije-punten') ? m.queryRenderedFeatures(vak, { layers: ['vrije-punten'] })[0] : undefined;
+        if (punt) { p.onMarkeringKlik!(String(punt.properties.id)); return; }
+        const lijn = p.onLijnKlik && m.getLayer('vrije-lijnen') ? m.queryRenderedFeatures(vak, { layers: ['vrije-lijnen'] })[0] : undefined;
+        if (lijn) { p.onLijnKlik!(String(lijn.properties.id)); return; }
+      }
       p.onSelecteer?.(null);
       p.onKlik?.(pt);
     });
@@ -201,11 +218,13 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
     zet('omleiding-vracht', (props.omleidingenVracht ?? []).filter((l) => l.length >= 2).map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l } })));
     zet('poi', (props.punten ?? []).filter((p) => p.positie).map((p) => ({ type: 'Feature', properties: { naam: p.naam, soort: p.soort }, geometry: { type: 'Point', coordinates: p.positie! } })));
     zet('gebieden', (props.gebieden ?? []).filter((g) => g.polygoon.length >= 3).map((g) => ({ type: 'Feature', properties: { naam: g.naam }, geometry: { type: 'Polygon', coordinates: [[...g.polygoon, g.polygoon[0]]] } })));
+    zet('vrije-lijnen', (props.lijnen ?? []).filter((l) => l.lijn.length >= 2).map((l) => ({ type: 'Feature', properties: { id: l.id, kleur: l.kleur, breedte: l.breedte ?? 5, gekozen: Boolean(l.gekozen) }, geometry: { type: 'LineString', coordinates: l.lijn } })));
+    zet('vrije-punten', (props.markeringen ?? []).map((p) => ({ type: 'Feature', properties: { id: p.id, kleur: p.kleur, gekozen: Boolean(p.gekozen) }, geometry: { type: 'Point', coordinates: p.positie } })));
     const tp = tekenPunten;
     const ring = props.tekenen?.soort === 'polygoon' && tp.length >= 3 ? [...tp, tp[0]] : tp;
     zet('tekenen', ring.length >= 2 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] : []);
     zet('tekenen-punten', tp.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })));
-  }, [geladen, props.werkvakken, props.omleidingen, props.omleidingenVracht, props.punten, props.gebieden, tekenPunten, props.tekenen]);
+  }, [geladen, props.werkvakken, props.omleidingen, props.omleidingenVracht, props.punten, props.gebieden, props.lijnen, props.markeringen, tekenPunten, props.tekenen]);
 
   // Symbolen als markers
   useEffect(() => {

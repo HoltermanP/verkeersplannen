@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { samenvatting, werkPlanUit, type GebiedProfiel, type GemeenteProfiel, type Klant, type PlanUitwerking, type Project } from '../../core';
 import { api } from '../api';
+import { useAutoAanloop } from '../aanloop';
 import { useAutoOmleiding, type OmleidingBesturing } from '../omleiding';
 import { Melding } from '../ui';
 import { IntakeTab } from '../tabs/IntakeTab';
@@ -84,6 +85,7 @@ export function ProjectPagina() {
   const klant = useMemo(() => klanten.find((k) => k.id === project?.klantId) ?? null, [klanten, project?.klantId]);
   const plan = useMemo(() => (project ? werkPlanUit(project, klant, bronnen) : null), [project, klant, bronnen]);
 
+  useAutoAanloop(project, wijzig);
   const omleiding = useAutoOmleiding(project, plan, wijzig, ['maatregel', 'tekening', 'output'].includes(tab));
 
   if (fout) return <div className="pagina"><Melding soort="fout">{fout}</Melding></div>;
