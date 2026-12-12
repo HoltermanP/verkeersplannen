@@ -8,30 +8,53 @@ import { db, DB_PAD, nu, tabel } from './db';
 import { registreerAuth } from './auth';
 import { registreerTrace } from './trace';
 import { registreerReview } from './review';
+import { isExtern, isPubliek } from './toegang';
+import { klantPubliek, linkVerlopen, schoneIntake, schoonWerkvak } from './intake';
+import { BACKUP_MAP, laatsteBackup, planBackups } from './backup';
 
 const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
 const klanten = tabel<Klant>('klanten');
 const projecten = tabel<Project>('projecten');
 
-app.get('/api/gezondheid', async () => ({ ok: true, database: DB_PAD }));
+// Alleen de intake via een link is van buiten bereikbaar; de rest alleen vanaf deze computer.
+app.addHook('onRequest', async (req, rep) => {
+  if (!isPubliek(req.url) && isExtern(req)) return rep.code(403).send({ fout: 'Deze app is alleen op de eigen computer te gebruiken.' });
+});
+
+app.get('/api/gezondheid', async () => ({ ok: true, database: DB_PAD, backupMap: BACKUP_MAP, laatsteBackup: laatsteBackup() }));
 
 // ---------- Klanten ----------
 app.get('/api/klanten', async () => klanten.alle());
 app.post<{ Body: Partial<Klant> }>('/api/klanten', async (req) => klanten.bewaar({ ...(req.body as Klant), id: randomUUID() }));
 app.put<{ Params: { id: string }; Body: Klant }>('/api/klanten/:id', async (req) => klanten.bewaar({ ...req.body, id: req.params.id }));
-app.delete<{ Params: { id: string } }>('/api/klanten/:id', async (req) => {
+app.delete<{ Params: { id: string } }>('/api/klanten/:id', async (req, rep) => {
+  const inGebruik = projecten.alle().filter((p) => p.klantId === req.params.id);
+  if (inGebruik.length) return rep.code(409).send({ fout: `Deze klant hoort bij ${inGebruik.length} project(en): ${inGebruik.slice(0, 5).map((p) => p.naam).join(', ')}. Koppel die eerst aan een andere klant.` });
   klanten.verwijder(req.params.id);
   return { ok: true };
+});
+
+// ---------- Prullenbak ----------
+// Verwijderen is terug te draaien; definitief weggooien kan alleen buiten de app om.
+app.get('/api/prullenbak', async () => ({ projecten: projecten.prullenbak(), klanten: klanten.prullenbak() }));
+app.post<{ Params: { soort: string; id: string } }>('/api/prullenbak/:soort/:id/herstel', async (req, rep) => {
+  const t = req.params.soort === 'projecten' ? projecten : req.params.soort === 'klanten' ? klanten : null;
+  return t?.herstel(req.params.id) ? { ok: true } : rep.code(404).send({ fout: 'Niet gevonden in de prullenbak.' });
 });
 
 // ---------- Projecten ----------
 app.get('/api/projecten', async () => projecten.alle());
 app.get<{ Params: { id: string } }>('/api/projecten/:id', async (req, rep) => projecten.een(req.params.id) ?? rep.code(404).send({ fout: 'Project niet gevonden' }));
 app.post<{ Body: Project }>('/api/projecten', async (req) => projecten.bewaar({ ...req.body, id: randomUUID(), aangemaakt: nu(), gewijzigd: nu() }));
-app.put<{ Params: { id: string }; Body: Project }>('/api/projecten/:id', async (req) => projecten.bewaar({ ...req.body, id: req.params.id, gewijzigd: nu() }));
+app.put<{ Params: { id: string }; Body: Project }>('/api/projecten/:id', async (req, rep) => {
+  const oud = projecten.een(req.params.id);
+  if (!oud) return rep.code(404).send({ fout: 'Project niet gevonden' });
+  // de inzender werkte op een oudere stand (ander tabblad, of de klant heeft de intake ingestuurd): niet overschrijven
+  if (req.body.gewijzigd !== oud.gewijzigd) return rep.code(409).send({ fout: 'Dit project is intussen ergens anders gewijzigd. Herlaad de pagina om verder te werken.' });
+  return projecten.bewaar({ ...req.body, id: req.params.id, gewijzigd: nu() });
+});
 app.delete<{ Params: { id: string } }>('/api/projecten/:id', async (req) => {
   projecten.verwijder(req.params.id);
-  db.prepare('DELETE FROM intake_links WHERE project_id = ?').run(req.params.id);
   return { ok: true };
 });
 app.get<{ Params: { id: string } }>('/api/projecten/:id/historie', async (req) =>
@@ -53,33 +76,38 @@ app.get<{ Params: { id: string } }>('/api/projecten/:id/intake-links', async (re
   db.prepare('SELECT token, aangemaakt, ingevuld FROM intake_links WHERE project_id = ? ORDER BY aangemaakt DESC').all(req.params.id),
 );
 
-function projectVoorToken(token: string): Project | undefined {
-  const r = db.prepare('SELECT project_id FROM intake_links WHERE token = ?').get(token) as { project_id: string } | undefined;
-  return r ? projecten.een(r.project_id) : undefined;
+/** Project bij een intakelink. Een link is 30 dagen geldig en vervalt zodra de klant heeft ingestuurd. */
+function projectVoorToken(token: string): { project?: Project; fout?: string } {
+  const r = db.prepare('SELECT project_id, aangemaakt, ingevuld FROM intake_links WHERE token = ?').get(token) as { project_id: string; aangemaakt: string; ingevuld: string | null } | undefined;
+  const project = r ? projecten.een(r.project_id) : undefined;
+  if (!r || !project) return { fout: 'Deze intakelink is ongeldig.' };
+  if (r.ingevuld) return { fout: 'Deze intake is al ingestuurd. Neem contact op als u iets wilt wijzigen.' };
+  if (linkVerlopen(r.aangemaakt)) return { fout: 'Deze intakelink is verlopen. Vraag een nieuwe link aan.' };
+  return { project };
 }
 
 // Publieke intake: geeft alleen wat de klant nodig heeft
 app.get<{ Params: { token: string } }>('/api/intake/:token', async (req, rep) => {
-  const p = projectVoorToken(req.params.token);
-  if (!p) return rep.code(404).send({ fout: 'Deze intakelink is ongeldig of verlopen.' });
+  const { project: p, fout } = projectVoorToken(req.params.token);
+  if (!p) return rep.code(404).send({ fout });
   const k = p.klantId ? klanten.een(p.klantId) : undefined;
-  return { projectnaam: p.naam, intake: p.intake, werkvak: p.fasen[0]?.werkvak ?? [], klant: k ?? null };
+  return { projectnaam: p.naam, intake: p.intake, werkvak: p.fasen[0]?.werkvak ?? [], klant: k ? klantPubliek(k) : null };
 });
 
 interface IntakeInzending { intake: Intake; werkvak: LngLat[]; klant?: Partial<Klant> }
 app.put<{ Params: { token: string }; Body: IntakeInzending }>('/api/intake/:token', async (req, rep) => {
-  const p = projectVoorToken(req.params.token);
-  if (!p) return rep.code(404).send({ fout: 'Deze intakelink is ongeldig of verlopen.' });
-  const { intake, werkvak, klant } = req.body;
-  p.intake = { ...p.intake, ...intake };
-  if (Array.isArray(werkvak) && werkvak.length >= 2) {
+  const { project: p, fout } = projectVoorToken(req.params.token);
+  if (!p) return rep.code(404).send({ fout });
+  p.intake = schoneIntake(p.intake, req.body?.intake);
+  const werkvak = schoonWerkvak(req.body?.werkvak);
+  if (werkvak) {
     if (!p.fasen.length) {
       p.fasen.push({ id: randomUUID(), naam: '1', werkvak, positie: p.intake.positie, zijde: p.intake.zijde, werkvakBreedte: p.intake.werkvakBreedte, keuze: {}, symbolenVergrendeld: false, symbolen: [], omleiding: [] });
     } else p.fasen[0].werkvak = werkvak;
   }
-  if (klant) {
+  if (req.body?.klant && typeof req.body.klant === 'object') {
     const bestaand = p.klantId ? klanten.een(p.klantId) : undefined;
-    const nieuw: Klant = { brl9101: false, bedrijf: '', contactpersoon: '', telefoon: '', calamiteitennummer: '', email: '', ...bestaand, ...klant, id: bestaand?.id ?? randomUUID() };
+    const nieuw: Klant = { ...bestaand, ...klantPubliek(req.body.klant), id: bestaand?.id ?? randomUUID() };
     klanten.bewaar(nieuw);
     p.klantId = nieuw.id;
   }
@@ -206,6 +234,7 @@ app.post<{ Body: { query: string } }>('/api/osm', async (req, rep) => {
     const data = await Promise.any(bronnen.map((url, i) => vraag(url, i * 6000)));
     stop.abort();
     osmCache.set(q, { t: Date.now(), data });
+    if (osmCache.size > 200) osmCache.delete(osmCache.keys().next().value!);
     return data;
   } catch {
     return rep.code(502).send({ fout: `OpenStreetMap (Overpass) niet bereikbaar: ${fouten.join('; ')}. Probeer het later opnieuw of vul snelheid, OV en scholen handmatig in.` });
@@ -226,4 +255,5 @@ if (process.env.NODE_ENV === 'production' && existsSync(dist)) {
 
 const port = Number(process.env.PORT ?? (process.env.NODE_ENV === 'production' ? 5173 : 5174));
 await app.listen({ port, host: process.env.HOST ?? '127.0.0.1' });
+planBackups();
 console.log(`Verkeersplannen-server op http://localhost:${port} (database: ${DB_PAD})`);

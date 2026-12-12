@@ -4,16 +4,30 @@ Werkinstrument voor het voorbereiden en engineeren van tijdelijke verkeersmaatre
 
 ## Starten
 
-Vereist Node.js 22.13 of nieuwer (gebruikt de ingebouwde SQLite).
+De app is een lokale app voor eigen gebruik: hij draait op deze computer en is alleen vanaf deze computer te gebruiken.
+
+Dubbelklik in Finder op `Verkeersplannen.command`: de app wordt gebouwd, gestart en geopend in de browser. Sluit het Terminal-venster om te stoppen. Of met de hand (Node.js 22.13 of nieuwer, vanwege de ingebouwde SQLite):
 
 ```bash
 npm install
+npm start          # bouwen en draaien op http://localhost:5173
 npm run dev        # ontwikkelen: http://localhost:5173 (server op 5174)
-npm start          # bouwen en draaien als één server op http://localhost:5173
-npm test           # unit-tests van de rekenkern
+npm run controle   # typecheck en tests
 ```
 
-Gegevens staan in `data/verkeersplannen.db` (pad aan te passen met `VP_DATABASE`). Voor klantintake via een link moet de app bereikbaar zijn voor de klant (server of tunnel); zet dan `HOST=0.0.0.0`.
+## Gegevens, back-up en prullenbak
+
+- Alles staat in `data/verkeersplannen.db` (pad aan te passen met `VP_DATABASE`). De database staat niet in git.
+- **Back-up**: bij het starten en daarna dagelijks maakt de server een kopie in `data/backups/`; de laatste 30 blijven staan. Die map staat op dezelfde schijf. Zet `VP_BACKUP_DIR` op een map in iCloud Drive of op een andere schijf om ook tegen schijfverlies beschermd te zijn. De laatste back-up staat onderaan het projectenoverzicht.
+- **Prullenbak**: een verwijderd project of een verwijderde klant gaat naar de prullenbak (onderaan Projecten en Klanten) en is daar terug te zetten. Een klant die nog aan een project hangt, kan niet weg.
+- **Tussenversies**: per project één per kwartier, de laatste 200.
+- **Twee tabbladen**: opslaan vanaf een verouderde stand wordt geweigerd met een melding, zodat het ene tabblad het andere niet overschrijft.
+
+## Toegang
+
+De server luistert alleen op deze computer. Verzoeken van buiten (ander IP-adres, via een tunnel of proxy, of onder een andere hostnaam dan localhost) worden geweigerd, op één uitzondering na: de intakelink voor de klant. Wil je een klant de intake laten invullen, maak deze computer dan bereikbaar via een tunnel naar poort 5173, of in het eigen netwerk met `HOST=0.0.0.0`. De klant ziet dan alleen het intakeformulier. Een intakelink is 30 dagen geldig en vervalt na het insturen; de inzending wordt gecontroleerd voordat hij in het project komt.
+
+De login met rollen geldt alleen voor de tracéplannen (reviewflow).
 
 ## Werkstroom in de app
 

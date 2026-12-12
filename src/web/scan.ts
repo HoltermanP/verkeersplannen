@@ -1,5 +1,5 @@
 import {
-  afstandTotLijn, bbox, bgtFunctieNaarStrook, categorieUitNWB, gemetenWerkzijde, legeOmgeving, meetProfiel, middenpunt, normaliseerProvincie,
+  aanloopSleutel, afstandTotLijn, bbox, bgtFunctieNaarStrook, categorieUitNWB, gemetenWerkzijde, legeOmgeving, meetProfiel, middenpunt, normaliseerProvincie,
   vulSchattingenAan, type Bronwaarde, type Geometrie, type LngLat, type Omgeving, type PuntObject, type Vlak, type Wegbeheerdersoort,
 } from '../core';
 import { api, type OsmElement } from './api';
@@ -150,6 +150,7 @@ out tags;`;
   });
 
   o.gescandOp = new Date().toISOString();
+  o.gescandVoor = aanloopSleutel(werkvak);
   for (const l of [o.bushaltes, o.scholen, o.gevoeligeObjecten]) l.sort((a, b) => a.afstand - b.afstand);
   return vulSchattingenAan(o);
 

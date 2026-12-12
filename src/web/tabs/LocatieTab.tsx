@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { lengteWGS, omleidingLijnen, type Fase, type LngLat, type Werkpositie } from '../../core';
+import { aanloopSleutel, lengteWGS, omleidingLijnen, type Fase, type LngLat, type Werkpositie } from '../../core';
 import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
 import { nieuweFase } from '../paginas/Projecten';
 import type { TabProps } from '../paginas/ProjectPagina';
@@ -90,6 +90,9 @@ export function LocatieTab({ project, wijzig, plan, fase, setFase }: TabProps) {
           {!alleWerkvakken.length && <p className="hint">Teken eerst het werkvak.</p>}
           {project.omgeving?.gescandOp && <p className="hint">Laatst gescand: {new Date(project.omgeving.gescandOp).toLocaleString('nl-NL')}. Handmatig ingevulde waarden blijven bij opnieuw scannen staan.</p>}
           <ul className="voortgang">{voortgang.map((v) => <li key={v.stap} className={v.status}>{v.status === 'bezig' ? '...' : v.status === 'klaar' ? '✓' : '✗'} {v.stap}{v.detail ? `: ${v.detail}` : ''}</li>)}</ul>
+          {f && f.werkvak.length >= 2 && project.omgeving?.gescandVoor && project.omgeving.gescandVoor !== aanloopSleutel(f.werkvak) && (
+            <Melding soort="waarschuwing">Het wegprofiel en de zijde zijn gemeten langs een andere lijn dan het werkvak van deze fase (het werkvak is daarna gewijzigd, of de scan is voor een andere fase gedaan). Scan opnieuw; ligt deze fase in een andere straat dan de andere fasen, maak er dan een eigen project van.</Melding>
+          )}
           {zijdeMelding.map((w, i) => <Melding key={`z${i}`} soort="info">{w}</Melding>)}
           {plan.omgeving.waarschuwingen.map((w, i) => <Melding key={i} soort="waarschuwing">{w}</Melding>)}
         </div>

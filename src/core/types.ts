@@ -109,6 +109,8 @@ export interface PuntObject {
 
 export interface Omgeving {
   gescandOp?: string;
+  /** Kenmerk van de lijn waarlangs de scan het wegprofiel heeft gemeten (zie aanloopSleutel). */
+  gescandVoor?: string;
   gemeente: Bronwaarde<{ code: string; naam: string }>;
   provincie: Bronwaarde<string>;
   straatnaam: Bronwaarde<string>;

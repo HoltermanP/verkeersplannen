@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, afstandTekst, lengteWGS, OMLEIDING_KLEUR, omleidingLijnen, routeNummer, SYMBOOL_NAMEN, symboolOmschrijving, type Symbool, type SymboolType } from '../../core';
 import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
-import { Situatie3D } from '../Situatie3D';
 import type { TabProps } from '../paginas/ProjectPagina';
 import { symboolSvg } from '../symboolgrafiek';
 import { Melding, nieuweId } from '../ui';
@@ -11,6 +10,9 @@ const PALET: { type: SymboolType; code?: string }[] = [
   ...Object.keys(BORDEN).map((code) => ({ type: 'bord' as const, code })),
   ...(['baken', 'afzethek', 'schrikhek', 'barrier', 'verkeerslicht', 'verkeersregelaar', 'pijlwagen', 'flitslicht', 'rijplaat', 'loopplank', 'keet', 'tekst'] as SymboolType[]).map((type) => ({ type })),
 ];
+
+// three.js is groot en alleen nodig voor de 3D-weergave
+const Situatie3D = lazy(() => import('../Situatie3D').then((m) => ({ default: m.Situatie3D })));
 
 export function TekeningTab({ project, wijzig, plan, fase, setFase, omleiding }: TabProps) {
   const kaart = useRef<KaartHandle>(null);
@@ -77,7 +79,7 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase, omleiding }:
             <button className={weergave === '3d' ? 'actief' : ''} onClick={() => { setWeergave('3d'); setPlaatsen(null); setTekenen(null); }}>3D-weergave</button>
           </div>
           {weergave === '3d' ? (
-            <Situatie3D fase={f} symbolen={fu.symbolen} datum={f.van || project.intake.startdatum} projectnaam={project.naam} hoogte="calc(100vh - 262px)" />
+            <Suspense fallback={<p className="hint">3D-weergave laden...</p>}><Situatie3D fase={f} symbolen={fu.symbolen} datum={f.van || project.intake.startdatum} projectnaam={project.naam} hoogte="calc(100vh - 262px)" /></Suspense>
           ) : (
           <Kaart
             ref={kaart}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { samenvatting, werkPlanUit, type GebiedProfiel, type GemeenteProfiel, type Klant, type PlanUitwerking, type Project } from '../../core';
-import { api } from '../api';
+import { api, ApiFout } from '../api';
 import { useAutoAanloop } from '../aanloop';
 import { useAutoOmleiding, type OmleidingBesturing } from '../omleiding';
 import { Melding } from '../ui';
@@ -41,26 +41,40 @@ export function ProjectPagina() {
   const [klanten, setKlanten] = useState<Klant[]>([]);
   const [bronnen, setBronnen] = useState<{ gemeenten: Record<string, GemeenteProfiel>; gebieden: GebiedProfiel[] }>({ gemeenten: {}, gebieden: [] });
   const [fout, setFout] = useState('');
-  const [opslag, setOpslag] = useState<'opgeslagen' | 'wijzigingen' | 'bezig' | 'fout'>('opgeslagen');
+  const [opslag, setOpslag] = useState<'opgeslagen' | 'wijzigingen' | 'bezig' | 'fout' | 'conflict'>('opgeslagen');
   const [fase, setFase] = useState(0);
   const timer = useRef<number>(0);
   const laatste = useRef<Project | null>(null);
+  // stand van de server waarop deze pagina verder werkt; de server weigert opslaan vanaf een oudere stand
+  const basis = useRef('');
+  const bezig = useRef(false), opnieuw = useRef(false), conflict = useRef(false);
 
   const herlaadKlanten = useCallback(async () => { setKlanten(await api.klanten()); }, []);
   useEffect(() => {
     Promise.all([api.project(id!), api.klanten(), api.profielen()])
-      .then(([p, k, b]) => { setProject(p); setKlanten(k); setBronnen(b); })
+      .then(([p, k, b]) => { basis.current = p.gewijzigd; setProject(p); setKlanten(k); setBronnen(b); })
       .catch((e) => setFout(e.message));
   }, [id]);
 
   const bewaar = useCallback(async () => {
-    if (!laatste.current) return;
+    if (!laatste.current || conflict.current) return;
+    // één opslag tegelijk: een tweede zou op de oude stand voortbouwen en zichzelf als conflict zien
+    if (bezig.current) { opnieuw.current = true; return; }
+    bezig.current = true;
     setOpslag('bezig');
     try {
-      await api.bewaarProject(laatste.current);
+      for (;;) {
+        opnieuw.current = false;
+        const r = await api.bewaarProject({ ...laatste.current, gewijzigd: basis.current });
+        basis.current = r.gewijzigd;
+        if (!opnieuw.current) break;
+      }
       setOpslag('opgeslagen');
-    } catch {
-      setOpslag('fout');
+    } catch (e) {
+      conflict.current = e instanceof ApiFout && e.status === 409;
+      setOpslag(conflict.current ? 'conflict' : 'fout');
+    } finally {
+      bezig.current = false;
     }
   }, []);
 
@@ -103,10 +117,12 @@ export function ProjectPagina() {
         </div>
         <div className="rij">
           {sv && <span className="controle-teller" title="Regelcontrole van de actieve fase"><b className="rood">{sv.fout}</b> fout · <b className="oranje">{sv.waarschuwing}</b> aandacht · <b className="groen">{sv.ok}</b> ok</span>}
-          <span className={'opslag ' + opslag}>{{ opgeslagen: 'Opgeslagen', wijzigingen: 'Wijzigingen...', bezig: 'Opslaan...', fout: 'Opslaan mislukt' }[opslag]}</span>
-          <button className="gevaar" onClick={async () => { if (confirm('Project definitief verwijderen?')) { await api.verwijderProject(project.id); nav('/'); } }}>Verwijderen</button>
+          <span className={'opslag ' + opslag}>{{ opgeslagen: 'Opgeslagen', wijzigingen: 'Wijzigingen...', bezig: 'Opslaan...', fout: 'Opslaan mislukt', conflict: 'Niet opgeslagen' }[opslag]}</span>
+          <button className="gevaar" onClick={async () => { if (confirm('Project naar de prullenbak verplaatsen? Je kunt het daar terugzetten.')) { await api.verwijderProject(project.id); nav('/'); } }}>Verwijderen</button>
         </div>
       </div>
+      {opslag === 'conflict' && <Melding soort="fout">Dit project is intussen ergens anders gewijzigd (ander tabblad, of de klant heeft de intake ingestuurd). Wijzigingen vanaf nu worden niet opgeslagen. <button onClick={() => location.reload()}>Pagina herladen</button></Melding>}
+      {opslag === 'fout' && <Melding soort="fout">Opslaan is mislukt. Controleer of de app nog draait; de volgende wijziging probeert het opnieuw.</Melding>}
       <nav className="tabs">
         {TABS.map(([k, t]) => <NavLink key={k} to={`/project/${project.id}/${k}`} className={tab === k || (k === 'intake' && !tab) ? 'actief' : ''}>{t}</NavLink>)}
       </nav>

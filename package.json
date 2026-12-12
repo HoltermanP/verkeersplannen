@@ -11,7 +11,8 @@
     "build": "tsc -b && vite build",
     "start": "npm run build && NODE_ENV=production tsx server/index.ts",
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "controle": "tsc -b && vitest run"
   },
   "engines": {
     "node": ">=22.13"

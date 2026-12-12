@@ -131,3 +131,5 @@ details summary { cursor: pointer; color: var(--zacht); margin: 6px 0; }
 .drie-balk label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .drie-balk input[type=range] { width: 110px; }
 .drie-bron { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.82); font-size: 11px; padding: 3px 8px; z-index: 2; }
+details.prullenbak { margin-top: 18px; }
+details.prullenbak table.lijst { opacity: .85; }

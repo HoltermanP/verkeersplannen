@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bronwaarde, WaardeStatus } from '../core';
 import { zoekLocatie, type LocatieResultaat } from './pdok';
 
@@ -69,4 +69,19 @@ export function AdresZoeker({ onKies, placeholder = 'Zoek adres, straat of postc
 
 export function nieuweId() {
   return crypto.randomUUID();
+}
+
+/** Vangnet: een fout in één scherm geeft een melding in plaats van een wit scherm. */
+export class Vangnet extends Component<{ children: ReactNode }, { fout: Error | null }> {
+  state = { fout: null as Error | null };
+  static getDerivedStateFromError(fout: Error) { return { fout }; }
+  render() {
+    if (!this.state.fout) return this.props.children;
+    return (
+      <div className="pagina smal">
+        <Melding soort="fout">Dit scherm is vastgelopen: {this.state.fout.message}. Je gegevens zijn opgeslagen tot de laatste wijziging.</Melding>
+        <div className="rij"><button className="primair" onClick={() => location.reload()}>Pagina herladen</button><button onClick={() => this.setState({ fout: null })}>Opnieuw proberen</button></div>
+      </div>
+    );
+  }
 }

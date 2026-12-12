@@ -1,11 +1,17 @@
 import { vulInstellingenAan, type Factuur, type FactuurVoorstel, type GebiedProfiel, type GemeenteProfiel, type Instellingen, type Intake, type Klant, type LngLat, type Project } from '../core';
 
+/** Fout van de server, met de HTTP-status (409 = intussen elders gewijzigd of nog in gebruik). */
+export class ApiFout extends Error {
+  constructor(bericht: string, public status: number) { super(bericht); }
+}
+
 async function vraag<T>(pad: string, opties: RequestInit = {}): Promise<T> {
-  const res = await fetch(pad, { ...opties, headers: { 'Content-Type': 'application/json', ...(opties.headers ?? {}) } });
+  // zonder inhoud geen Content-Type: de server weigert een leeg JSON-bericht
+  const res = await fetch(pad, { ...opties, headers: { ...(opties.body ? { 'Content-Type': 'application/json' } : {}), ...(opties.headers ?? {}) } });
   if (!res.ok) {
     let fout = `${res.status} ${res.statusText}`;
     try { fout = (await res.json()).fout ?? fout; } catch { /* leeg */ }
-    throw new Error(fout);
+    throw new ApiFout(fout, res.status);
   }
   return res.json();
 }
@@ -21,6 +27,9 @@ export const api = {
   nieuwProject: (p: Project) => vraag<Project>('/api/projecten', { method: 'POST', body: json(p) }),
   bewaarProject: (p: Project) => vraag<Project>(`/api/projecten/${p.id}`, { method: 'PUT', body: json(p) }),
   verwijderProject: (id: string) => vraag(`/api/projecten/${id}`, { method: 'DELETE' }),
+  prullenbak: () => vraag<{ projecten: (Project & { verwijderd: string })[]; klanten: (Klant & { verwijderd: string })[] }>('/api/prullenbak'),
+  herstel: (soort: 'projecten' | 'klanten', id: string) => vraag(`/api/prullenbak/${soort}/${id}/herstel`, { method: 'POST' }),
+  gezondheid: () => vraag<{ ok: boolean; database: string; backupMap: string; laatsteBackup: { bestand: string; gemaakt: string } | null }>('/api/gezondheid'),
   intakeLink: (id: string) => vraag<{ token: string }>(`/api/projecten/${id}/intake-link`, { method: 'POST' }),
   intakeLinks: (id: string) => vraag<{ token: string; aangemaakt: string; ingevuld: string | null }[]>(`/api/projecten/${id}/intake-links`),
   historie: (id: string) => vraag<{ id: number; opgeslagen: string }[]>(`/api/projecten/${id}/historie`),

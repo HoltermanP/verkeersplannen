@@ -39,7 +39,7 @@ export function IntakeTab({ project, wijzig, klant, klanten, herlaadKlanten }: T
       <aside>
         <div className="kaartje">
           <h3>Intake door de klant laten invullen</h3>
-          <p className="hint">Maak een link waarmee de klant de vragenlijst invult en het werkvak op de kaart tekent. De antwoorden komen direct in dit project.</p>
+          <p className="hint">Maak een link waarmee de klant de vragenlijst invult en het werkvak op de kaart tekent. De antwoorden komen direct in dit project. Een link is 30 dagen geldig en vervalt na het insturen.</p>
           <button onClick={async () => { const r = await api.intakeLink(project.id); setLinks([{ token: r.token, aangemaakt: new Date().toISOString(), ingevuld: null }, ...links]); navigator.clipboard?.writeText(linkUrl(r.token)); }}>Maak intakelink (kopieert naar klembord)</button>
           {links.map((l) => (
             <div key={l.token} className="intake-link">
@@ -47,7 +47,7 @@ export function IntakeTab({ project, wijzig, klant, klanten, herlaadKlanten }: T
               <span className="hint">{l.ingevuld ? `ingevuld ${new Date(l.ingevuld).toLocaleString('nl-NL')}` : 'nog niet ingevuld'}</span>
             </div>
           ))}
-          <Melding soort="waarschuwing">De klant kan de link alleen openen als deze app voor hem bereikbaar is (bijv. op een server of via een tunnel). Lokaal werkt de link alleen op deze computer.</Melding>
+          <Melding soort="waarschuwing">De klant kan de link alleen openen als deze computer voor hem bereikbaar is (via een tunnel, of in hetzelfde netwerk met HOST=0.0.0.0). Van buiten is alleen deze intake te openen; de rest van de app werkt alleen op deze computer.</Melding>
         </div>
         <div className="kaartje">
           <h3>Projectgegevens</h3>

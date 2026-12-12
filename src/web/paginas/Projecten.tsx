@@ -17,10 +17,19 @@ export function Projecten() {
   const [fout, setFout] = useState('');
   const [nieuw, setNieuw] = useState({ naam: '', klantId: '', werktypeId: 'huisaansluiting-trottoir' });
   const [filter, setFilter] = useState('');
+  const [weg, setWeg] = useState<(Project & { verwijderd: string })[]>([]);
+  const [backup, setBackup] = useState<{ map: string; gemaakt: string | null } | null>(null);
   const nav = useNavigate();
   useEffect(() => {
     Promise.all([api.projecten(), api.klanten()]).then(([p, k]) => { setProjecten(p); setKlanten(k); }).catch((e) => setFout(e.message));
+    api.prullenbak().then((x) => setWeg(x.projecten)).catch(() => {});
+    api.gezondheid().then((g) => setBackup({ map: g.backupMap, gemaakt: g.laatsteBackup?.gemaakt ?? null })).catch(() => {});
   }, []);
+  async function zetTerug(id: string) {
+    await api.herstel('projecten', id);
+    const [p, x] = await Promise.all([api.projecten(), api.prullenbak()]);
+    setProjecten(p); setWeg(x.projecten);
+  }
 
   async function maak() {
     const intake = legeIntake(nieuw.werktypeId);
@@ -42,7 +51,7 @@ export function Projecten() {
   return (
     <div className="pagina">
       <h1>Projecten</h1>
-      {fout && <Melding soort="fout">Server niet bereikbaar: {fout}. Start de app met <code>npm run dev</code>.</Melding>}
+      {fout && <Melding soort="fout">Server niet bereikbaar: {fout}. Start de app met <code>npm start</code> of dubbelklik op Verkeersplannen.command.</Melding>}
       <section className="kaartje">
         <h2>Nieuw verkeersplan</h2>
         <div className="rij">
@@ -84,6 +93,20 @@ export function Projecten() {
           </tbody>
         </table>
       )}
+      {weg.length > 0 && (
+        <details className="prullenbak">
+          <summary>Prullenbak ({weg.length})</summary>
+          <table className="lijst">
+            <thead><tr><th>Nr.</th><th>Project</th><th>Klant</th><th>Verwijderd</th><th /></tr></thead>
+            <tbody>
+              {weg.map((p) => (
+                <tr key={p.id}><td>{p.projectnummer}</td><td>{p.naam}</td><td>{k(p.klantId)}</td><td>{new Date(p.verwijderd).toLocaleString('nl-NL')}</td><td className="acties"><button onClick={() => zetTerug(p.id)}>Terugzetten</button></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+      {backup && <p className="hint">Back-up van de database: {backup.gemaakt ? `laatste op ${new Date(backup.gemaakt).toLocaleString('nl-NL')}` : 'nog geen'} in {backup.map}. Dagelijks, de laatste 30 blijven staan.</p>}
     </div>
   );
 }

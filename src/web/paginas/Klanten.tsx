@@ -26,7 +26,8 @@ export function Klanten() {
   const [klanten, setKlanten] = useState<Klant[]>([]);
   const [bewerk, setBewerk] = useState<Klant | (Omit<Klant, 'id'> & { id?: string }) | null>(null);
   const [fout, setFout] = useState('');
-  const laad = () => api.klanten().then(setKlanten).catch((e) => setFout(e.message));
+  const [weg, setWeg] = useState<(Klant & { verwijderd: string })[]>([]);
+  const laad = () => Promise.all([api.klanten(), api.prullenbak()]).then(([k, x]) => { setKlanten(k); setWeg(x.klanten); }).catch((e) => setFout(e.message));
   useEffect(() => { laad(); }, []);
   async function bewaar() {
     if (!bewerk) return;
@@ -53,11 +54,23 @@ export function Klanten() {
           {klanten.map((k) => (
             <tr key={k.id}>
               <td>{k.bedrijf}</td><td>{k.contactpersoon}</td><td>{k.telefoon}</td><td>{k.calamiteitennummer || <span className="badge rood">ontbreekt</span>}</td><td>{k.brl9101 ? 'ja' : 'nee'}</td>
-              <td className="acties"><button onClick={() => setBewerk(k)}>Bewerken</button><button className="gevaar" onClick={async () => { if (confirm(`Klant ${k.bedrijf} verwijderen?`)) { await api.verwijderKlant(k.id); laad(); } }}>Verwijderen</button></td>
+              <td className="acties"><button onClick={() => setBewerk(k)}>Bewerken</button><button className="gevaar" onClick={async () => { if (confirm(`Klant ${k.bedrijf} naar de prullenbak verplaatsen?`)) { setFout(''); try { await api.verwijderKlant(k.id); } catch (e) { setFout((e as Error).message); } laad(); } }}>Verwijderen</button></td>
             </tr>
           ))}
         </tbody>
       </table>
+      {weg.length > 0 && (
+        <details className="prullenbak">
+          <summary>Prullenbak ({weg.length})</summary>
+          <table className="lijst">
+            <tbody>
+              {weg.map((k) => (
+                <tr key={k.id}><td>{k.bedrijf}</td><td>{k.contactpersoon}</td><td>verwijderd {new Date(k.verwijderd).toLocaleString('nl-NL')}</td><td className="acties"><button onClick={async () => { await api.herstel('klanten', k.id); laad(); }}>Terugzetten</button></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
     </div>
   );
 }

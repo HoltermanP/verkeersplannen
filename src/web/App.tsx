@@ -10,13 +10,14 @@ import { Facturen } from './paginas/Facturen';
 import { Traces } from './paginas/Traces';
 import { TracePagina } from './paginas/TracePagina';
 import { BeslistabelPagina, GebruikersPagina } from './paginas/TraceBeheer';
+import { Vangnet } from './ui';
 
 export function App() {
   const loc = useLocation();
   if (loc.pathname.startsWith('/intake/')) {
     return (
       <Routes>
-        <Route path="/intake/:token" element={<KlantIntake />} />
+        <Route path="/intake/:token" element={<Vangnet><KlantIntake /></Vangnet>} />
       </Routes>
     );
   }
@@ -35,6 +36,7 @@ export function App() {
         </nav>
       </header>
       <main>
+        <Vangnet key={loc.pathname}>
         <Routes>
           <Route path="/" element={<Projecten />} />
           <Route path="/project/:id/*" element={<ProjectPagina />} />
@@ -48,6 +50,7 @@ export function App() {
           <Route path="/profielen" element={<Profielen />} />
           <Route path="/over" element={<Over />} />
         </Routes>
+        </Vangnet>
       </main>
     </div>
   );
