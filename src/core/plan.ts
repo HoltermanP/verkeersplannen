@@ -56,13 +56,6 @@ export function werkFaseUit(fase: Fase, intake: Intake, omgeving: Omgeving, klan
     fiets: fase.keuze.fiets ?? pakket.keuze.fiets,
     voet: fase.keuze.voet ?? pakket.keuze.voet,
   };
-  const symbolen = fase.symbolenVergrendeld
-    ? fase.symbolen
-    : [
-        ...plaatsSymbolen({ fase, keuze, extra: pakket.extra.map((e) => e.code), ruimte, omgeving, intake, profiel: pw }),
-        ...fase.symbolen.filter((s) => !s.automatisch),
-      ];
-  const faseMetSymbolen = { ...fase, symbolen };
   const planning = planningstoets({
     intake: { ...intake, startdatum: fase.van || intake.startdatum },
     omgeving,
@@ -71,6 +64,13 @@ export function werkFaseUit(fase: Fase, intake: Intake, omgeving: Omgeving, klan
     ovBetrokken: omgeving.bushaltes.some((h) => h.afstand <= 50) || omgeving.busroute.waarde,
     vandaag,
   });
+  const symbolen = fase.symbolenVergrendeld
+    ? fase.symbolen
+    : [
+        ...plaatsSymbolen({ fase, keuze, extra: pakket.extra.map((e) => e.code), ruimte, omgeving, intake, profiel: pw, periode: { start: planning.start, eind: planning.eind } }),
+        ...fase.symbolen.filter((s) => !s.automatisch),
+      ];
+  const faseMetSymbolen = { ...fase, symbolen };
   const controles = controleer({ fase: faseMetSymbolen, keuze, pakket, ruimte, omgeving, intake, klant, profiel, planning });
   return { fase: faseMetSymbolen, werkvakLengte, ruimte, pakket, keuze, symbolen, materiaal: materiaalstaat(symbolen, fase, intake), controles, planning };
 }

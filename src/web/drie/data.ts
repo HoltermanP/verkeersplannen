@@ -241,7 +241,9 @@ async function laad(e: Extent, voortgang: (t: string) => void): Promise<Situatie
   const [hoogte, vlakken, punten, lijnen, panden] = await Promise.all([hoogteP, vlakkenP, puntenP, lijnenP, pandenP]);
   // luchtfoto in 2 x 2 tegels (de WMS levert maximaal 2048 pixels per zijde)
   const luchtfoto: Luchtfototegel[] = [];
-  const tw = Math.min(2048, Math.round(w / 2 / 0.08)), th = Math.min(2048, Math.round(h / 2 / 0.08));
+  // vierkante pixels en niet fijner dan 8 cm, anders levert de WMS een leeg beeld
+  const pix = Math.max(0.08, w / 2 / 2048, h / 2 / 2048);
+  const tw = Math.round(w / 2 / pix), th = Math.round(h / 2 / pix);
   for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
     const x0 = e.minx + (i * w) / 2, y0 = e.miny + (j * h) / 2;
     luchtfoto.push({ i, j, w: tw, h: th, url: `https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=Actueel_orthoHR&STYLES=&CRS=EPSG:28992` +

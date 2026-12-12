@@ -42,6 +42,11 @@ export interface Klant {
   email: string;
   brl9101: boolean;
   notities?: string;
+  /** Factuuradres: straat en huisnummer. */
+  adres?: string;
+  postcodePlaats?: string;
+  /** Afwijkend e-mailadres voor facturen. */
+  factuurEmail?: string;
 }
 
 export interface Intake {
@@ -159,6 +164,12 @@ export interface Symbool {
   positie: LngLat;
   rotatie?: number; // graden, 0 = noord
   aantal?: number;
+  /** Tekst op een tekstbord of onderbord; regels gescheiden door een regeleinde. */
+  tekst?: string;
+  /** Routenummer of -letter op omleidingsborden. */
+  nummer?: string;
+  /** Pijl op een routebord. */
+  pijl?: 'rechtdoor' | 'links' | 'rechts';
   automatisch: boolean; // door app geplaatst (true) of handmatig (false)
 }
 
@@ -183,6 +194,8 @@ export interface Fase {
   omleidingAdvies?: OmleidingAdvies;
   /** Bij afsluiting van één richting: welke richting wordt omgeleid (heen = tekenrichting van het werkvak). */
   omleidingRichting?: 'heen' | 'terug';
+  /** Routenummer of -letter op de omleidingsborden; leeg = voorstel van de app. */
+  omleidingNummer?: string;
 }
 
 export interface Omleidingsroute {
@@ -235,4 +248,6 @@ export interface Project {
   versies: ProjectVersie[];
   reactieWegbeheerder?: string;
   uren?: number;
+  /** Keuzes voor de factuur (klasse, toeslagen); leeg = voorstel volgen. */
+  facturatie?: import('./tarieven').Facturatie;
 }

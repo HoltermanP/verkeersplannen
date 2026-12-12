@@ -124,3 +124,44 @@ describe('automatische omleiding', () => {
     expect(lijnen.vracht).toHaveLength(1);
   });
 });
+
+import { afslagen, bordDatum, Lijn, omleidingsBorden, routeNummer } from '../src/core';
+
+describe('bebording van de omleiding', () => {
+  const rd = (x: number, y: number) => naarWGS([180000 + x, 560000 + y]);
+  // 200 m naar het oosten, linksaf 300 m naar het noorden, rechtsaf 200 m naar het oosten
+  const route = [rd(0, 0), rd(200, 0), rd(200, 300), rd(400, 300)];
+  const fase = { naam: '2', omleiding: route } as Fase;
+
+  it('herkent afslagen en hun richting, en negeert flauwe bochten', () => {
+    const a = afslagen(Lijn.vanWGS(route));
+    expect(a.map((x) => Math.round(x.station))).toEqual([200, 500]);
+    expect(a[0].hoek).toBeGreaterThan(80);
+    expect(a[1].hoek).toBeLessThan(-80);
+    expect(afslagen(Lijn.vanWGS([rd(0, 0), rd(100, 0), rd(200, 20), rd(300, 60)]))).toHaveLength(0);
+  });
+
+  it('zet tekstbord, routeborden met pijl en einde omleiding met het routenummer', () => {
+    const b = omleidingsBorden({ fase, straat: 'Ljouwerterdyk', volledig: false });
+    expect(b.map((s) => s.code)).toEqual(['WIU-TEKST', 'WIU-ROUTE', 'WIU-ROUTE', 'WIU-EINDE']);
+    expect(b.map((s) => s.pijl)).toEqual([undefined, 'links', 'rechts', undefined]);
+    expect(b.every((s) => s.nummer === '2')).toBe(true);
+    expect(b[0].tekst).toContain('Ljouwerterdyk');
+  });
+
+  it('bebordt beide richtingen bij een volledige afsluiting en volgt het gekozen routenummer', () => {
+    const b = omleidingsBorden({ fase: { ...fase, omleidingNummer: 'B' }, straat: '', volledig: true });
+    expect(b).toHaveLength(8);
+    expect(b.every((s) => s.nummer === 'B')).toBe(true);
+    expect(routeNummer({ naam: 'Fase oost' })).toBe('1');
+  });
+
+  it('herhaalt het routebord op lange rechte stukken', () => {
+    const b = omleidingsBorden({ fase: { naam: '1', omleiding: [rd(0, 0), rd(1600, 0)] } as Fase, straat: 'A', volledig: false });
+    expect(b.filter((s) => s.code === 'WIU-ROUTE' && s.pijl === 'rechtdoor')).toHaveLength(2);
+  });
+
+  it('schrijft datums zoals op een tekstbord', () => {
+    expect(bordDatum('2026-01-12')).toBe('ma 12 jan.');
+  });
+});

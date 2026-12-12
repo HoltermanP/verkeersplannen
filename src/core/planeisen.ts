@@ -1,3 +1,4 @@
+import { routeNummer } from './bebording';
 import { CROW96B } from './crow96b';
 import type { FaseUitwerking, PlanUitwerking } from './plan';
 import type { Klant, Project } from './types';
@@ -106,7 +107,7 @@ export function toetsPlaneisen(project: Project, klant: Klant | null, plan: Plan
     't-maatvoering': !getekend ? t('ontbreekt', 'Werkvak is niet getekend.')
       : profielGeschat.length ? t('handmatig', `Dwarsprofiel en maten staan op de tekening, maar zijn gebaseerd op geschatte breedtes (${profielGeschat.join(', ')}). Meet na of bevestig.`)
         : t('voldaan', 'Dwarsprofiel met maten, lengte van het werkvak en afstanden van de borden staan op de tekening.'),
-    't-bebording': fu.symbolen.length ? t('voldaan', `${fu.symbolen.length} symbolen als pictogram ingetekend, met code en aantal in de legenda.`) : t('ontbreekt', 'Er zijn geen borden of afzetmaterialen geplaatst.'),
+    't-bebording': fu.symbolen.length ? t('voldaan', `${fu.symbolen.length} symbolen ingetekend; borden vergroot met aanhaallijn naar de plaats, code en aantal in de legenda.`) : t('ontbreekt', 'Er zijn geen borden of afzetmaterialen geplaatst.'),
     't-fase': fu.planning.start && fu.planning.eind ? t('voldaan', `Eigen blad voor fase ${fu.fase.naam} met periode ${fu.planning.start} t/m ${fu.planning.eind}.`) : t('ontbreekt', 'De uitvoeringsperiode van de fase ontbreekt.'),
     't-ondergrond': opties.ondergrond === 'luchtfoto' ? t('handmatig', 'Maatregeltekening op luchtfoto: Den Haag en ’s-Hertogenbosch weigeren dat. Kies BGT of kaart, tenzij deze wegbeheerder luchtfoto accepteert.')
       : t('voldaan', `Maatregeltekening op ${opties.ondergrond === 'bgt' || !opties.ondergrond ? 'BGT' : 'topografische kaart'}.`),
@@ -114,7 +115,7 @@ export function toetsPlaneisen(project: Project, klant: Klant | null, plan: Plan
     't-parkeren': fu.ruimte.parkeer.inname > 0 ? (borden.has('E1') ? t('voldaan', 'Tijdelijk parkeerverbod (E1) staat op de tekening.') : t('ontbreekt', 'Parkeerstrook wordt ingenomen, maar bord E1 ontbreekt op de tekening.')) : t('n.v.t.', 'Geen parkeerplaatsen geraakt.'),
     't-tekenhoofd': (() => {
       const m = ontbrekend([['projectnaam', project.naam], ['projectnummer', project.projectnummer], ['opsteller', project.opsteller], ['opdrachtgever', klant?.bedrijf]]);
-      return m.length ? t('ontbreekt', `Niet ingevuld: ${m.join(', ')}.`) : t('voldaan', 'Project, projectnummer, opdrachtgever, opsteller, fase, versie, datum, tekeningnummer, schaal en akkoordvak wegbeheerder staan in het tekenhoofd.');
+      return m.length ? t('ontbreekt', `Niet ingevuld: ${m.join(', ')}.`) : t('voldaan', 'Project, projectnummer, opdrachtgever, opsteller, fase, versie met versietabel, datum, tekeningnummer, bladnummer, schaal en akkoordvak wegbeheerder staan in het tekenhoofd.');
     })(),
     't-regelaars': a === 'A4' || fu.symbolen.some((s) => s.type === 'verkeersregelaar')
       ? (fu.symbolen.some((s) => s.type === 'verkeersregelaar') ? t('handmatig', 'Posities staan op de tekening. Vul per post taak en prioriteit aan als de wegbeheerder dat eist (Den Haag, Westland).') : t('ontbreekt', 'Maatregel met verkeersregelaars, maar er staan geen posten op de tekening.'))
@@ -124,10 +125,10 @@ export function toetsPlaneisen(project: Project, klant: Klant | null, plan: Plan
       : a === 'A6' ? t('handmatig', 'Volledige afsluiting: teken de calamiteitenroute of de doorgang voor hulpdiensten in en leg het akkoord van de veiligheidsregio vast.')
         : t('handmatig', `Vrije doorgang ${fu.ruimte.restRijbaan} m staat op de tekening. Stem af met de hulpdiensten en vermeld hun akkoord.`),
     't-legenda': o.straatnaam.waarde ? t('voldaan', 'Legenda met alle gebruikte symbolen; straatnaam staat op de tekening.') : t('ontbreekt', 'Straatnaam ontbreekt in de omgevingsgegevens.'),
-    't-noord-schaal': t('voldaan', 'Noordpijl, schaalbalk en schaal in het tekenhoofd; PDF op A3 liggend.'),
+    't-noord-schaal': t('voldaan', 'Noordpijl, schaalbalk en ronde schaal in het tekenhoofd; PDF op A3 liggend.'),
     't-afwijkingen': fouten.length ? t('handmatig', `${fouten.length} eis(en) waaraan niet is voldaan staan als afwijking op de tekening en in de toelichting. Motiveer ze of los ze op: ${fouten.map((f) => f.titel).join(', ')}.`) : t('voldaan', 'Geen afwijkingen van de gehanteerde eisen.'),
     't-afplakken': t('handmatig', 'De opmerking over afdekken van strijdige bebording staat op de tekening. Welke bestaande borden het zijn, moet je op locatie vaststellen en intekenen.'),
-    't-routecode': omleidingNodig ? t('handmatig', 'Spreek de routecode (letter of nummer) af met de wegbeheerder en gebruik dezelfde naam in Melvin.') : t('n.v.t.', 'Geen omleiding.'),
+    't-routecode': omleidingNodig ? t('handmatig', `Routenummer ${routeNummer(fu.fase)} staat op de omleidingsborden en de omleidingstekening. Stem het af met de wegbeheerder (Limburg letters, Amersfoort nummers) en gebruik dezelfde naam in Melvin.`) : t('n.v.t.', 'Geen omleiding.'),
     'a-termijn': fu.planning.start >= fu.planning.vroegsteStart ? t('voldaan', `Start ${fu.planning.start} ligt na de aanvraagtermijn van ${fu.planning.aanvraagtermijnDagen} dagen (vroegst ${fu.planning.vroegsteStart}).`) : t('ontbreekt', `Start ${fu.planning.start} ligt vóór de vroegst mogelijke start ${fu.planning.vroegsteStart} (aanvraagtermijn ${fu.planning.aanvraagtermijnDagen} dagen).`),
     'a-brl': !klant ? t('ontbreekt', 'Geen klant gekoppeld.') : klant.brl9101 ? t('voldaan', 'Uitvoerder heeft BRL 9101. Controleer of de wegbeheerder dit ook van aanvrager of tekenaar eist.') : t('handmatig', 'Uitvoerder heeft geen BRL 9101: vermeld het gecertificeerde bedrijf dat plaatst en, waar geëist, aanvraagt of tekent.'),
     'a-bewoners': t('handmatig', 'Bewonersbrief staat klaar in de uitvoer. Verstuur hem minimaal 2 weken vooraf (strengste gevonden eis) en voeg waar gevraagd een afschrift bij de aanvraag.'),

@@ -1,3 +1,4 @@
+import { bordDatum, omleidingsBorden } from './bebording';
 import { Lijn, naarWGS } from './geo';
 import { snelheidsParameters } from './profiel/landelijk';
 import type { ProfielWaarden } from './profiel/resolve';
@@ -23,9 +24,11 @@ export interface PlaatsingInvoer {
   omgeving: Omgeving;
   intake: Intake;
   profiel: ProfielWaarden;
+  /** Uitvoeringsperiode (ISO-datums) voor teksten op borden. */
+  periode?: { start: string; eind: string };
 }
 
-export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, profiel }: PlaatsingInvoer): Symbool[] {
+export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, profiel, periode }: PlaatsingInvoer): Symbool[] {
   if (fase.werkvak.length < 2) return [];
   const lijn = Lijn.vanWGS(fase.werkvak);
   const L = lijn.lengte;
@@ -56,11 +59,15 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
   const d = sp.voorwaarschuwingAfstand;
   const a = keuze.auto;
   const opRijbaan = a !== 'A0';
+  const straat = omgeving.straatnaam.waarde;
+  const periodeTekst = periode?.start && periode.eind ? `${bordDatum(periode.start)}\nt/m ${bordDatum(periode.eind)}` : '';
+  const heeftRoute = fase.omleiding.length >= 2 || Boolean(fase.omleidingAdvies?.routes.length);
 
   // ---------- Borden per nadering ----------
   for (const n of naderingen) {
-    const bord = (code: string, dist: number, label?: string) => zet('bord', voor(n, dist), n.offsetBord, { code, label });
-    if (opRijbaan || snelheid >= 50) bord('J16', d);
+    const bord = (code: string, dist: number, label?: string, tekst?: string) => zet('bord', voor(n, dist), n.offsetBord, { code, label, ...(tekst ? { tekst } : {}) });
+    // voorwaarschuwing met afstandsonderbord
+    if (opRijbaan || snelheid >= 50) bord('J16', d, undefined, `${Math.round(d)} m`);
     if (extra.includes('A1-30')) bord('A1', d * 0.66, `Bord RVV A1: ${snelheid > 60 ? 50 : 30} km/u`);
     if (['A1', 'A2', 'A3', 'A4'].includes(a)) bord('J17', d * 0.33);
     if (a === 'A2') bord(n.werkzijde ? 'F5' : 'F6', Math.max(8, sp.taperLengte * 0.5));
@@ -72,20 +79,26 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
     if (a === 'A5') {
       if (n.werkzijde) {
         bord('C2', 2);
-        bord('WIU-OML', d + 20, 'Omleiding: verplaats naar het kruispunt vóór het werk');
+        if (!heeftRoute) bord('WIU-OML', d + 20, 'Omleiding: verplaats naar het kruispunt vóór het werk');
       }
     }
     if (a === 'A6') {
       bord('C1', 2);
       bord('WIU-BESTEMMING', 2.5);
-      bord('WIU-AFGESLOTEN', d);
-      bord('WIU-OML', d + 20, 'Omleiding: verplaats naar het kruispunt vóór het werk');
+      bord('WIU-AFGESLOTEN', d, undefined, [straat || 'Weg', 'afgesloten', periodeTekst].filter(Boolean).join('\n'));
+      if (!heeftRoute) bord('WIU-OML', d + 20, 'Omleiding: verplaats naar het kruispunt vóór het werk');
       // afzetting dwars over de rijbaan
       const s = voor(n, 1);
       for (let o = randWerkzijde; o <= randOverzijde; o += 3.5) zet('schrikhek', s, o);
     }
-    if (extra.includes('E1')) bord('E1', -(L / 2), 'Bord RVV E1 tijdelijk parkeerverbod (met onderbord periode)');
   }
+  // tijdelijk parkeerverbod: aan begin en eind en herhaald langs de strook, met de periode op het onderbord
+  if (extra.includes('E1')) {
+    const n = Math.max(2, Math.ceil(L / 25) + 1);
+    for (let i = 0; i < n; i++) zet('bord', (L * i) / (n - 1), randWerkzijde - 0.6, { code: 'E1', label: 'Bord RVV E1 tijdelijk parkeerverbod met onderbord periode', tekst: periodeTekst || 'periode invullen' });
+  }
+  // bebording van de omleidingsroute
+  if (heeftRoute) out.push(...omleidingsBorden({ fase, straat, volledig: a !== 'A5' }));
 
   // ---------- Afzetting werkvak ----------
   if (ruimte.werkInRijbaan) {

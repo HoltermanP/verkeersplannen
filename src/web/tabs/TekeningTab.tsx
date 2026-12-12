@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, afstandTekst, lengteWGS, OMLEIDING_KLEUR, omleidingLijnen, SYMBOOL_NAMEN, symboolOmschrijving, type Symbool, type SymboolType } from '../../core';
+import { autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, afstandTekst, lengteWGS, OMLEIDING_KLEUR, omleidingLijnen, routeNummer, SYMBOOL_NAMEN, symboolOmschrijving, type Symbool, type SymboolType } from '../../core';
 import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
 import { Situatie3D } from '../Situatie3D';
 import type { TabProps } from '../paginas/ProjectPagina';
@@ -61,6 +61,11 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase, omleiding }:
           <button onClick={() => setTekenen({ soort: 'lijn', doel: 'omleiding' })}>{handgetekend ? 'Opnieuw tekenen' : 'Zelf tekenen'}</button>
           {handgetekend && <button className="link" onClick={() => zetFase({ omleiding: [] })}>{omlNodig ? 'verwijder (terug naar automatisch)' : 'verwijder'}</button>}
           {f.omleiding.length >= 2 && <button onClick={() => kaart.current?.zoomNaar([...lijnen.alle.flat(), ...lijnen.vracht.flat(), ...f.werkvak])}>Zoom naar omleiding</button>}
+          {f.omleiding.length >= 2 && (
+            <label className="hint">Routenummer op de borden
+              <input value={f.omleidingNummer ?? ''} placeholder={routeNummer(f)} maxLength={3} style={{ width: 48, marginLeft: 6 }} onChange={(e) => zetFase({ omleidingNummer: e.target.value })} />
+            </label>
+          )}
           <h4>Plaatsing</h4>
           <p className="hint">{f.symbolenVergrendeld ? 'Handmatig bewerkt: symbolen worden niet meer automatisch bijgewerkt.' : 'Automatisch: symbolen volgen de maatregel en het werkvak.'}</p>
           {f.symbolenVergrendeld && <button onClick={() => { if (confirm('Alle automatisch geplaatste symbolen opnieuw plaatsen? Handmatig toegevoegde symbolen blijven.')) wijzig((p) => ({ ...p, fasen: p.fasen.map((x, i) => (i === fase ? { ...x, symbolenVergrendeld: false, symbolen: x.symbolen.filter((s) => !s.automatisch) } : x)) })); }}>Opnieuw automatisch plaatsen</button>}
@@ -90,8 +95,12 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase, omleiding }:
             onTekenAnnuleer={() => setTekenen(null)}
             onPlaats={(pos) => {
               if (!plaatsen) return;
-              const label = plaatsen.type === 'tekst' ? prompt('Tekst') ?? 'tekst' : plaatsen.code === 'A1' ? 'Bord RVV A1: 30 km/u' : undefined;
-              const nieuw: Symbool = { id: nieuweId(), type: plaatsen.type, code: plaatsen.code, positie: pos, automatisch: false, label: label ?? symboolOmschrijving(plaatsen.type, plaatsen.code) };
+              const label = plaatsen.type === 'tekst' ? prompt('Tekst bij de aanhaallijn, bijvoorbeeld: invalidenplek vrijhouden') ?? 'tekst' : plaatsen.code === 'A1' ? 'Bord RVV A1: 30 km/u' : undefined;
+              const straat = plan.omgeving.straatnaam.waarde || 'Weg';
+              const inhoud: Partial<Symbool> = plaatsen.code === 'WIU-ROUTE' ? { nummer: routeNummer(f), pijl: 'rechtdoor' }
+                : plaatsen.code === 'WIU-TEKST' ? { nummer: routeNummer(f), tekst: `${straat}\ndicht\nvolg` }
+                  : plaatsen.code === 'WIU-EINDE' ? { nummer: routeNummer(f) } : {};
+              const nieuw: Symbool = { id: nieuweId(), type: plaatsen.type, code: plaatsen.code, positie: pos, automatisch: false, label: label ?? symboolOmschrijving(plaatsen.type, plaatsen.code), ...inhoud };
               wijzig((p) => ({ ...p, fasen: p.fasen.map((x, i) => (i === fase ? { ...x, symbolen: [...(x.symbolenVergrendeld ? fu.symbolen : x.symbolen), nieuw] } : x)) }));
               setGeselecteerd(nieuw.id);
             }}
@@ -109,6 +118,24 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase, omleiding }:
                 <select value={sel.label?.match(/(\d+)/)?.[1] ?? '30'} onChange={(e) => wijzigSymbolen((s) => s.map((x) => (x.id === sel.id ? { ...x, label: `Bord RVV A1: ${e.target.value} km/u` } : x)))}>
                   {[30, 50, 60, 70].map((v) => <option key={v} value={v}>{v} km/u</option>)}
                 </select>
+              )}
+              {sel.type === 'tekst' && (
+                <label className="hint">Tekst<input value={sel.label ?? ''} onChange={(e) => wijzigSymbolen((s) => s.map((x) => (x.id === sel.id ? { ...x, label: e.target.value } : x)))} /></label>
+              )}
+              {sel.type === 'bord' && sel.code !== 'WIU-ROUTE' && sel.code !== 'A1' && (
+                <label className="hint">{BORDEN[sel.code ?? '']?.vorm === 'rechthoek-geel' ? 'Tekst op het bord' : 'Onderbord (afstand, periode, uitzondering)'}
+                  <textarea rows={3} value={sel.tekst ?? ''} onChange={(e) => wijzigSymbolen((s) => s.map((x) => (x.id === sel.id ? { ...x, tekst: e.target.value || undefined } : x)))} />
+                </label>
+              )}
+              {sel.type === 'bord' && ['WIU-ROUTE', 'WIU-TEKST', 'WIU-EINDE'].includes(sel.code ?? '') && (
+                <div className="rij">
+                  <label className="hint">Routenr.<input value={sel.nummer ?? ''} maxLength={3} style={{ width: 48 }} onChange={(e) => wijzigSymbolen((s) => s.map((x) => (x.id === sel.id ? { ...x, nummer: e.target.value || undefined } : x)))} /></label>
+                  {sel.code === 'WIU-ROUTE' && (
+                    <select value={sel.pijl ?? 'rechtdoor'} onChange={(e) => wijzigSymbolen((s) => s.map((x) => (x.id === sel.id ? { ...x, pijl: e.target.value as Symbool['pijl'] } : x)))}>
+                      <option value="rechtdoor">rechtdoor</option><option value="links">linksaf</option><option value="rechts">rechtsaf</option>
+                    </select>
+                  )}
+                </div>
               )}
               <div className="rij">
                 <button className="gevaar" onClick={() => { wijzigSymbolen((s) => s.filter((x) => x.id !== sel.id)); setGeselecteerd(null); }}>Verwijderen</button>

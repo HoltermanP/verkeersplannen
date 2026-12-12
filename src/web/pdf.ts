@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { Map as MLMap, LngLatBounds, type StyleSpecification } from 'maplibre-gl';
 import {
-  aanvraaggegevens, afstandTekst, bbox, bewonersbriefInhoud, OMLEIDING_KLEUR, omleidingLijnen, routeRegel, checklistUitvoering, Lijn, maatregel, maatvoeringLangs, middenpunt, naarWGS, PROFIEL_LABELS, stakeholders, symboolOmschrijving,
+  aanvraaggegevens, afstandTekst, bbox, BORDEN, OMLEIDING_BORDCODES, routeNummer, bewonersbriefInhoud, OMLEIDING_KLEUR, omleidingLijnen, routeRegel, checklistUitvoering, Lijn, maatregel, maatvoeringLangs, middenpunt, naarWGS, PROFIEL_LABELS, stakeholders, symboolOmschrijving,
   tekeningOpmerkingen, toelichting, toetsPlaneisen, werktype, type FaseUitwerking, type Klant, type LngLat, type PlanUitwerking, type Project, type Symbool,
 } from '../core';
 import { ONDERGRONDEN, type Ondergrond } from './pdok';
@@ -10,12 +10,15 @@ import { symboolPng } from './symboolgrafiek';
 import { maakBrief } from './brief';
 
 const A3 = { w: 420, h: 297 };
+/** Breedte van de versietabel links van het tekenhoofd. */
+const VERSIE_B = 62;
 const RAND = 10;
 
-interface Opname { beeld: string; px: { w: number; h: number }; project: (p: LngLat) => [number, number]; mpp: number }
+interface Opname { beeld: string; px: { w: number; h: number }; project: (p: LngLat) => [number, number]; mpp: number; /** Ronde schaal (1:n) als daar om gevraagd is. */ schaal?: number }
+const SCHALEN = [100, 200, 250, 500, 750, 1000, 1500, 2000, 2500, 5000, 7500, 10000, 15000, 20000, 25000, 50000];
 
 /** Maak een kaartopname buiten beeld met de gekozen ondergrond, werkvakken en omleiding. */
-async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkvakken: { lijn: LngLat[]; breedte: number }[]; omleidingen: LngLat[][]; omleidingenVracht?: LngLat[][] }, px = { w: 1800, h: 1150 }, extra: { maxZoom?: number; padding?: number; hartlijn?: boolean; pixelRatio?: number } = {}): Promise<Opname> {
+async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkvakken: { lijn: LngLat[]; breedte: number }[]; omleidingen: LngLat[][]; omleidingenVracht?: LngLat[][] }, px = { w: 1800, h: 1150 }, extra: { maxZoom?: number; padding?: number; hartlijn?: boolean; pixelRatio?: number; /** mm op papier per kaartpixel: de kaart wordt dan op een ronde schaal gezet. */ mmPerPx?: number } = {}): Promise<Opname> {
   const div = document.createElement('div');
   Object.assign(div.style, { position: 'fixed', left: '-20000px', top: '0', width: px.w + 'px', height: px.h + 'px', background: '#fff' });
   document.body.appendChild(div);
@@ -27,10 +30,19 @@ async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkv
   };
   const m = new MLMap({ container: div, style, canvasContextAttributes: { preserveDrawingBuffer: true }, attributionControl: false, interactive: false, pixelRatio: extra.pixelRatio ?? 1, fadeDuration: 0 } as never);
   try {
+    m.on('error', (e) => console.error('KAARTFOUT', e));
     await new Promise<void>((res) => m.on('load', () => res()));
     const bb = new LngLatBounds(pts[0], pts[0]);
     pts.forEach((p) => bb.extend(p));
     m.fitBounds(bb, { padding: extra.padding ?? 80, maxZoom: extra.maxZoom ?? 20, duration: 0 });
+    let schaal: number | undefined;
+    if (extra.mmPerPx) {
+      // uitzoomen naar de eerstvolgende ronde schaal, zodat op de tekening gemeten kan worden
+      const mpp0 = (40075016.686 * Math.cos((m.getCenter().lat * Math.PI) / 180)) / (512 * Math.pow(2, m.getZoom()));
+      const ruw = (mpp0 * 1000) / extra.mmPerPx;
+      schaal = SCHALEN.find((x) => x >= ruw * 0.999) ?? Math.ceil(ruw / 10000) * 10000;
+      m.setZoom(m.getZoom() - Math.log2(schaal / ruw));
+    }
     const vlakken = lagen.werkvakken.filter((w) => w.lijn.length >= 2).map((w) => {
       const l = Lijn.vanWGS(w.lijn);
       const links = l.cum.map((s) => naarWGS(l.offset(s, w.breedte / 2)));
@@ -61,7 +73,7 @@ async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkv
     // project moet voor verwijderen worden uitgevoerd; geef een vaste functie terug op basis van de huidige transformatie
     const cache = new Map<string, [number, number]>();
     const project = (p: LngLat) => { const k = p.join(','); if (!cache.has(k)) cache.set(k, proj(p)); return cache.get(k)!; };
-    return { beeld, px, project, mpp, ...{ _m: m } } as Opname & { _m: MLMap };
+    return { beeld, px, project, mpp, schaal, ...{ _m: m } } as Opname & { _m: MLMap };
   } finally {
     // kaart pas na tekenen opruimen (zie ruimOp)
     opruimen.push(() => { m.remove(); div.remove(); });
@@ -75,7 +87,7 @@ function niceLengte(m: number) {
   return 5000;
 }
 
-interface Kop { project: Project; klant: Klant | null; titel: string; nummer: string; schaal?: string; datum: string; versie: number; fase?: string; periode?: string; locatie?: string; wegbeheerder?: string }
+interface Kop { project: Project; klant: Klant | null; titel: string; nummer: string; schaal?: string; datum: string; versie: number; fase?: string; periode?: string; locatie?: string; wegbeheerder?: string; blad?: string }
 
 /** Tekenhoofd met de velden die wegbeheerders eisen: project, fase, versie, datum, tekeningnummer, opdrachtgever en een akkoordvak. */
 function tekenhoofd(doc: jsPDF, k: Kop) {
@@ -96,16 +108,19 @@ function tekenhoofd(doc: jsPDF, k: Kop) {
     ['Locatie', k.locatie || '-'],
     ['Opdrachtgever', k.klant?.bedrijf ?? '-'],
     ['Opsteller', k.project.opsteller || '-'],
+    ['Gecontroleerd', '................'],
   ];
   const midden = [
     ['Tekeningnr.', k.nummer],
+    ['Blad', k.blad ?? '-'],
     ['Fase', k.fase ?? 'alle'],
     ['Periode', k.periode ?? '-'],
     ['Datum / versie', `${k.datum} / v${k.versie}`],
     ['Schaal / formaat', `${k.schaal ?? '-'}`],
   ];
-  links.forEach(([a, b], i) => { doc.text(a, x + 3, y + 15 + i * 5.6); doc.text(doc.splitTextToSize(b, 48)[0], x + 24, y + 15 + i * 5.6); });
-  midden.forEach(([a, b], i) => { doc.text(a, k2 + 2, y + 15 + i * 5.6); doc.text(doc.splitTextToSize(b, 38)[0], k2 + 25, y + 15 + i * 5.6); });
+  links.forEach(([a, b], i) => { doc.text(a, x + 3, y + 14.5 + i * 5); doc.text(doc.splitTextToSize(b, 48)[0], x + 24, y + 14.5 + i * 5); });
+  midden.forEach(([a, b], i) => { doc.text(a, k2 + 2, y + 14.5 + i * 5); doc.text(doc.splitTextToSize(b, 38)[0], k2 + 25, y + 14.5 + i * 5); });
+  versietabel(doc, k.project, x - 4 - VERSIE_B, VERSIE_B);
   doc.setFont('helvetica', 'bold'); doc.text('Akkoord wegbeheerder', k3 + 2, y + 15); doc.setFont('helvetica', 'normal');
   doc.text(doc.splitTextToSize(k.wegbeheerder || '-', 48)[0], k3 + 2, y + 20);
   doc.text('Naam:', k3 + 2, y + 27); doc.text('Datum:', k3 + 2, y + 33); doc.text('Paraaf:', k3 + 2, y + 39);
@@ -205,44 +220,116 @@ function schaalbalk(doc: jsPDF, x: number, y: number, mmPerMeter: number) {
   doc.text(`${meters} m`, x + len, y + 5.5, { align: 'center' });
 }
 
-async function tekenSymbolen(doc: jsPDF, symbolen: Symbool[], op: Opname, kader: { x: number; y: number; w: number; h: number }) {
+interface Vak { x: number; y: number; w: number; h: number }
+const raakt = (a: Vak, b: Vak, m = 0.8) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+/** mm op papier per SVG-eenheid van een bord: een RVV-bord wordt 7 mm, tekst op tekstborden ca. 4 pt. */
+const BORD_MM = 0.25;
+
+/**
+ * Teken de symbolen. Afzetmateriaal staat op zijn plaats; borden en tekstnotities staan vergroot naast de weg
+ * met een aanhaallijn naar de plaats van het bord, zodat ze leesbaar blijven en elkaar niet overlappen.
+ */
+async function tekenSymbolen(doc: jsPDF, symbolen: Symbool[], op: Opname, kader: Vak, opties: { lijnen?: LngLat[][]; gereserveerd?: Vak[] } = {}) {
   const sx = kader.w / op.px.w, sy = kader.h / op.px.h;
-  const volgorde: Record<string, number> = { afzethek: 0, barrier: 0, schrikhek: 1, baken: 2, rijplaat: 1, loopplank: 1, flitslicht: 3, verkeerslicht: 4, verkeersregelaar: 4, pijlwagen: 4, keet: 1, bord: 5, tekst: 6 };
-  const gesorteerd = [...symbolen].sort((a, b) => (volgorde[a.type] ?? 0) - (volgorde[b.type] ?? 0));
-  for (const s of gesorteerd) {
-    const [px, py] = op.project(s.positie);
-    const x = kader.x + px * sx, y = kader.y + py * sy;
-    if (x < kader.x || y < kader.y || x > kader.x + kader.w || y > kader.y + kader.h) continue;
+  const naarMm = (p: LngLat): [number, number] => { const [px, py] = op.project(p); return [kader.x + px * sx, kader.y + py * sy]; };
+  const volgorde: Record<string, number> = { afzethek: 0, barrier: 0, schrikhek: 1, baken: 2, rijplaat: 1, loopplank: 1, flitslicht: 3, verkeerslicht: 4, verkeersregelaar: 4, pijlwagen: 4, keet: 1 };
+  const zichtbaar = symbolen.map((s) => ({ s, p: naarMm(s.positie) })).filter(({ p: [x, y] }) => x >= kader.x && y >= kader.y && x <= kader.x + kader.w && y <= kader.y + kader.h);
+  const zwevend = (s: Symbool) => s.type === 'bord' || s.type === 'tekst';
+
+  for (const { s, p: [x, y] } of zichtbaar.filter((z) => !zwevend(z.s)).sort((a, b) => (volgorde[a.s.type] ?? 0) - (volgorde[b.s.type] ?? 0))) {
     const png = await symboolPng(s.type, s.code, s.label);
-    const hoogte = s.type === 'bord' ? 6 : s.type === 'baken' ? 2.6 : ['afzethek', 'barrier', 'schrikhek'].includes(s.type) ? 2.4 : 4.5;
+    const hoogte = s.type === 'baken' ? 2.6 : ['afzethek', 'barrier', 'schrikhek'].includes(s.type) ? 2.4 : 4.5;
     const breedte = (hoogte * png.w) / png.h;
     doc.addImage(png.data, 'PNG', x - breedte / 2, y - hoogte / 2, breedte, hoogte);
-    if (s.type === 'bord' && s.code) {
-      doc.setFontSize(5.5); doc.setTextColor(30);
-      doc.text(s.code, x + breedte / 2 + 0.5, y + 1);
-      doc.setTextColor(0);
+  }
+
+  // obstakels waar geen bord overheen mag vallen: plaatsen van symbolen, werkvak en route
+  const obstakels: [number, number][] = zichtbaar.map((z) => z.p);
+  for (const l of opties.lijnen ?? []) {
+    const q = l.map(naarMm);
+    for (let i = 1; i < q.length; i++) {
+      const d = Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]), n = Math.max(1, Math.ceil(d / 2.5));
+      for (let k = 0; k <= n; k++) obstakels.push([q[i - 1][0] + ((q[i][0] - q[i - 1][0]) * k) / n, q[i - 1][1] + ((q[i][1] - q[i - 1][1]) * k) / n]);
     }
   }
+  const vakken: Vak[] = [...(opties.gereserveerd ?? [])];
+  const RICHTINGEN = [0, 4, 1, -1, 2, -2, 3, -3], AFSTANDEN = [4, 8, 13, 19, 26, 34];
+  for (const { s, p: [x, y] } of zichtbaar.filter((z) => zwevend(z.s))) {
+    const bord = s.type === 'bord';
+    const png = bord ? await symboolPng(s.type, s.code, s.label, s) : null;
+    const tekst = s.label ?? 'tekst';
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5);
+    const w = png ? png.w * BORD_MM : doc.getTextWidth(tekst) + 2.4;
+    const h = png ? png.h * BORD_MM : 3.8;
+    const codeTekst = bord && s.code && BORDEN[s.code]?.rvv ? s.code : '';
+    const hTotaal = h + (codeTekst ? 2.2 : 0);
+    // voorkeur: rechts van de rijrichting, dan de overzijde, dan schuin
+    const basis = ((s.rotatie ?? 0) * Math.PI) / 180;
+    let beste: { vak: Vak; score: number } | null = null;
+    AFSTANDEN.forEach((g, gi) => RICHTINGEN.forEach((k, ki) => {
+      const hoek = basis + (k * Math.PI) / 4, dx = Math.cos(hoek), dy = Math.sin(hoek);
+      const r = g + (Math.abs(dx) * w) / 2 + (Math.abs(dy) * hTotaal) / 2;
+      const vak = { x: x + dx * r - w / 2, y: y + dy * r - hTotaal / 2, w, h: hTotaal };
+      if (vak.x < kader.x + 1 || vak.y < kader.y + 1 || vak.x + w > kader.x + kader.w - 1 || vak.y + hTotaal > kader.y + kader.h - 1) return;
+      if (vakken.some((v) => raakt(v, vak))) return;
+      const geraakt = obstakels.filter(([ox, oy]) => ox > vak.x - 0.8 && ox < vak.x + w + 0.8 && oy > vak.y - 0.8 && oy < vak.y + hTotaal + 0.8).length;
+      const score = geraakt * 3 + gi * 1.5 + ki * 0.3;
+      if (!beste || score < beste.score) beste = { vak, score };
+    }));
+    const vak: Vak = (beste as { vak: Vak } | null)?.vak ?? { x: x - w / 2, y: y - hTotaal / 2, w, h: hTotaal };
+    vakken.push(vak);
+    // aanhaallijn van de plaats van het bord naar de rand van de afbeelding
+    const rx = Math.min(Math.max(x, vak.x), vak.x + w), ry = Math.min(Math.max(y, vak.y), vak.y + h);
+    doc.setDrawColor(30); doc.setLineWidth(0.18); doc.line(x, y, rx, ry);
+    doc.setFillColor(30, 30, 30); doc.circle(x, y, 0.45, 'F');
+    if (png) doc.addImage(png.data, 'PNG', vak.x, vak.y, w, h);
+    else {
+      doc.setFillColor(255, 255, 255); doc.setDrawColor(90); doc.setLineWidth(0.12); doc.rect(vak.x, vak.y, w, h, 'FD');
+      doc.setTextColor(0); doc.text(tekst, vak.x + 1.2, vak.y + 2.7);
+    }
+    if (codeTekst) { doc.setFontSize(4.5); doc.setTextColor(40); doc.text(codeTekst, vak.x + w / 2, vak.y + h + 1.7, { align: 'center' }); doc.setTextColor(0); }
+  }
+  doc.setDrawColor(0);
 }
 
-async function legenda(doc: jsPDF, symbolen: Symbool[], x: number, y: number, breedte: number, maxY = Infinity): Promise<number> {
+
+async function legenda(doc: jsPDF, symbolen: Symbool[], x: number, y: number, breedte: number, maxY = Infinity, opties: { omleiding?: boolean } = {}): Promise<number> {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.text('Legenda', x, y); doc.setFont('helvetica', 'normal');
   y += 4;
   const soorten = new Map<string, Symbool>();
   const aantallen = new Map<string, number>();
-  for (const s of symbolen) { const k = `${s.type}|${s.code ?? ''}`; soorten.set(k, s); aantallen.set(k, (aantallen.get(k) ?? 0) + (s.aantal ?? 1)); }
+  for (const s of symbolen) { if (s.type === 'tekst') continue; const k = `${s.type}|${s.code ?? ''}`; soorten.set(k, s); aantallen.set(k, (aantallen.get(k) ?? 0) + (s.aantal ?? 1)); }
   doc.setFillColor(224, 27, 36); doc.rect(x, y, 6, 3, 'F'); doc.setFontSize(7); doc.text('Werkvak', x + 8, y + 2.5); y += 5;
-  doc.setDrawColor(246, 165, 0); doc.setLineWidth(1.2); doc.line(x, y + 1.5, x + 6, y + 1.5); doc.setLineWidth(0.2); doc.setDrawColor(0); doc.text('Omleidingsroute', x + 8, y + 2.5); y += 5;
+  if (opties.omleiding !== false) { doc.setDrawColor(246, 165, 0); doc.setLineWidth(1.2); doc.line(x, y + 1.5, x + 6, y + 1.5); doc.setLineWidth(0.2); doc.setDrawColor(0); doc.text('Omleidingsroute', x + 8, y + 2.5); y += 5; }
   for (const [k, s] of soorten) {
     if (y > maxY - 5) { doc.text('... overige symbolen: zie materiaallijst in de toelichting', x, y + 2.3); y += 5; break; }
-    const png = await symboolPng(s.type, s.code, s.label);
+    const png = await symboolPng(s.type, s.code, s.label, s.code === 'WIU-ROUTE' ? { nummer: s.nummer, pijl: 'rechtdoor' } : {});
     const h = 4, w = Math.min(8, (h * png.w) / png.h);
-    doc.addImage(png.data, 'PNG', x, y - 0.5, w, h);
-    const t = doc.splitTextToSize(`${aantallen.get(k)}x ${s.type === 'bord' && s.code === 'A1' && s.label ? s.label : symboolOmschrijving(s.type, s.code)}`, breedte - 10);
+    doc.addImage(png.data, 'PNG', x, y - 0.5, w, (w * png.h) / png.w);
+    const naam = s.type === 'bord' && s.code === 'A1' && s.label ? s.label : symboolOmschrijving(s.type, s.code);
+    const t = doc.splitTextToSize(`${aantallen.get(k)}x ${naam}${s.nummer && s.code?.startsWith('WIU-') ? `, route ${s.nummer}` : ''}`, breedte - 10);
     doc.text(t, x + 10, y + 2.3);
     y += Math.max(5, t.length * 3.2);
   }
   return y;
+}
+
+/** Versietabel links van het tekenhoofd: de laatste versies met datum en omschrijving. */
+function versietabel(doc: jsPDF, project: Project, x: number, w: number) {
+  const rijen = project.versies.slice(-4);
+  const rh = 4, h = (rijen.length + 1) * rh, y = A3.h - RAND - h;
+  doc.setDrawColor(0); doc.setLineWidth(0.25); doc.setFillColor(255, 255, 255); doc.rect(x, y, w, h, 'FD');
+  doc.setLineWidth(0.12);
+  for (let i = 1; i <= rijen.length; i++) doc.line(x, y + i * rh, x + w, y + i * rh);
+  doc.line(x + 10, y, x + 10, y + h); doc.line(x + 28, y, x + 28, y + h);
+  doc.setFontSize(6); doc.setFont('helvetica', 'bold');
+  doc.text('Versie', x + 1, y + 2.9); doc.text('Datum', x + 11, y + 2.9); doc.text('Omschrijving', x + 29, y + 2.9);
+  doc.setFont('helvetica', 'normal');
+  rijen.forEach((v, i) => {
+    const yy = y + (i + 1) * rh + 2.9;
+    const d = /^\d{4}-\d{2}-\d{2}/.test(v.datum) ? v.datum.slice(0, 10).split('-').reverse().join('-') : v.datum;
+    doc.text(String(v.nummer), x + 1, yy); doc.text(d, x + 11, yy); doc.text((doc.splitTextToSize(v.omschrijving || '-', w - 30) as string[])[0], x + 29, yy);
+  });
 }
 
 function tabel(doc: jsPDF, startY: number, kop: string[], rijen: (string | number)[][], opties: { x?: number; breedte?: number; fontSize?: number } = {}) {
@@ -302,7 +389,13 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
   const tnr = () => `${project.projectnummer || 'VP'}-T${String(nr++).padStart(2, '0')}`;
   const locatie = `${o.straatnaam.waarde || project.intake.adres}${o.woonplaats.waarde ? ', ' + o.woonplaats.waarde : ''}`;
   const wegbeheerder = o.wegbeheerder.waarde.naam || o.gemeente.waarde.naam || '';
-  const schaalTekst = (mmPerMeter: number) => `ca. 1:${Math.round(1000 / mmPerMeter / 10) * 10} / A3`;
+  const schaalTekst = (mmPerMeter: number, op?: Opname) => (op?.schaal ? `1:${op.schaal} / A3` : `ca. 1:${Math.round(1000 / mmPerMeter / 10) * 10} / A3`);
+  const getekend = plan.fasen.filter((f) => f.fase.werkvak.length >= 2);
+  const bladen = (opties.metBestaand && getekend.length ? 1 : 0) + getekend.length + plan.fasen.filter((f) => f.fase.omleiding.length >= 2).length;
+  let bladNr = 1;
+  const blad = () => `${bladNr++} van ${bladen}`;
+  /** Ruimte links onder de tekening, naast versietabel en tekenhoofd. */
+  const tekstBreedte = A3.w - 2 * RAND - 198 - VERSIE_B - 4;
   try {
     // ---------- Voorblad ----------
     doc.setFont('helvetica', 'bold'); doc.setFontSize(26);
@@ -325,7 +418,7 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       `${f.controles.filter((c) => c.status === 'fout').length} fout, ${f.controles.filter((c) => c.status === 'waarschuwing').length} aandacht`,
     ]), { x: RAND + 10, breedte: 380, fontSize: 9 });
     doc.setFontSize(9); doc.setTextColor(90);
-    doc.text(doc.splitTextToSize('Inhoud: bestaande situatie, maatregeltekening per fase, omleidingstekening (indien van toepassing), toelichting, toets aan eisen, planning, bereikbaarheid en communicatie, materiaal- en plaatsingslijst, controlechecklist en aanvraaggegevens. Ondergrond: PDOK (BGT/BRT/Luchtfoto), CC BY 4.0. Maatregelcodes A/F/V zijn codes van dit plan; het bijbehorende CROW 96b-maatregelnummer staat in de toelichting.', 380), RAND + 10, 250);
+    doc.text(doc.splitTextToSize('Inhoud: bestaande situatie, maatregeltekening per fase op ronde schaal (borden vergroot naast de weg, met aanhaallijn naar de plaats), omleidingstekening (indien van toepassing), toelichting, toets aan eisen, planning, bereikbaarheid en communicatie, materiaal- en plaatsingslijst, controlechecklist en aanvraaggegevens. Ondergrond: PDOK (BGT/BRT/Luchtfoto), CC BY 4.0. Maatregelcodes A/F/V zijn codes van dit plan; het bijbehorende CROW 96b-maatregelnummer staat in de toelichting.', 380), RAND + 10, 250);
     doc.setTextColor(0);
 
     const allePts = plan.fasen.flatMap((f) => [...f.fase.werkvak, ...f.symbolen.map((s) => s.positie)]);
@@ -333,15 +426,15 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
     if (opties.metBestaand && allePts.length) {
       doc.addPage('a3', 'landscape');
       const kader = { x: RAND, y: RAND, w: A3.w - 2 * RAND, h: A3.h - 2 * RAND - 46 };
-      const op = await kaartOpname(plan.fasen.flatMap((f) => f.fase.werkvak).length ? plan.fasen.flatMap((f) => f.fase.werkvak) : allePts, 'luchtfoto', { werkvakken: plan.fasen.map((f) => ({ lijn: f.fase.werkvak, breedte: f.fase.werkvakBreedte })), omleidingen: [] });
+      const op = await kaartOpname(plan.fasen.flatMap((f) => f.fase.werkvak).length ? plan.fasen.flatMap((f) => f.fase.werkvak) : allePts, 'luchtfoto', { werkvakken: plan.fasen.map((f) => ({ lijn: f.fase.werkvak, breedte: f.fase.werkvakBreedte })), omleidingen: [] }, undefined, { mmPerPx: kader.w / 1800 });
       if (op.beeld) doc.addImage(op.beeld, 'JPEG', kader.x, kader.y, kader.w, kader.h);
       doc.rect(kader.x, kader.y, kader.w, kader.h);
       const mmPerMeter = kader.w / (op.px.w * op.mpp);
       noordpijl(doc, kader.x + kader.w - 12, kader.y + 16);
       schaalbalk(doc, kader.x + 6, kader.y + kader.h - 8, mmPerMeter);
       doc.setFontSize(9);
-      doc.text(doc.splitTextToSize(`Bestaande situatie. Profiel: rijbaan ${o.profiel.rijbaanBreedte.waarde} m, trottoir ${o.profiel.trottoirBreedte.waarde} m, fietsvoorziening ${o.profiel.fietsvoorziening.waarde}, parkeerstrook ${o.profiel.parkeerstrookBreedte.waarde} m. Max. ${o.maxSnelheid.waarde} km/u. Werkvak in rood.`, 190), RAND, A3.h - RAND - 36);
-      tekenhoofd(doc, { project, klant, titel: 'Bestaande situatie', nummer: tnr(), schaal: schaalTekst(mmPerMeter), datum, versie, locatie, wegbeheerder });
+      doc.text(doc.splitTextToSize(`Bestaande situatie. Profiel: rijbaan ${o.profiel.rijbaanBreedte.waarde} m, trottoir ${o.profiel.trottoirBreedte.waarde} m, fietsvoorziening ${o.profiel.fietsvoorziening.waarde}, parkeerstrook ${o.profiel.parkeerstrookBreedte.waarde} m. Max. ${o.maxSnelheid.waarde} km/u. Werkvak in rood.`, tekstBreedte), RAND, A3.h - RAND - 36);
+      tekenhoofd(doc, { project, klant, titel: 'Bestaande situatie', nummer: tnr(), blad: blad(), schaal: schaalTekst(mmPerMeter, op), datum, versie, locatie, wegbeheerder });
     }
 
     // ---------- Maatregeltekening per fase ----------
@@ -350,11 +443,11 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       doc.addPage('a3', 'landscape');
       const legendaBreedte = 92;
       const kader = { x: RAND, y: RAND, w: A3.w - 2 * RAND - legendaBreedte - 4, h: A3.h - 2 * RAND - 46 };
-      const symbolenBinnen = f.symbolen.filter((s) => !['WIU-OML', 'WIU-AFGESLOTEN'].includes(s.code ?? ''));
+      const symbolenBinnen = f.symbolen.filter((s) => !['WIU-OML', 'WIU-AFGESLOTEN', 'WIU-TEKST', 'WIU-ROUTE', 'WIU-EINDE'].includes(s.code ?? ''));
       const pts = [...f.fase.werkvak, ...symbolenBinnen.map((s) => s.positie)];
-      const op = await kaartOpname(pts, opties.ondergrond, { werkvakken: [{ lijn: f.fase.werkvak, breedte: f.fase.werkvakBreedte }], omleidingen: [] }, { w: Math.round(kader.w * 5), h: Math.round(kader.h * 5) });
+      const op = await kaartOpname(pts, opties.ondergrond, { werkvakken: [{ lijn: f.fase.werkvak, breedte: f.fase.werkvakBreedte }], omleidingen: [] }, { w: Math.round(kader.w * 5), h: Math.round(kader.h * 5) }, { mmPerPx: 0.2, padding: 130 });
       if (op.beeld) doc.addImage(op.beeld, 'JPEG', kader.x, kader.y, kader.w, kader.h);
-      await tekenSymbolen(doc, f.symbolen, op, kader);
+      await tekenSymbolen(doc, f.symbolen, op, kader, { lijnen: [f.fase.werkvak], gereserveerd: [{ x: kader.x + kader.w - 19, y: kader.y + 2, w: 14, h: 20 }, { x: kader.x + 2, y: kader.y + kader.h - 12, w: 62, h: 11 }] });
       straatnaamLabel(doc, o.straatnaam.waarde, middenpunt(f.fase.werkvak), op, kader);
       doc.setLineWidth(0.4); doc.rect(kader.x, kader.y, kader.w, kader.h);
       const mmPerMeter = kader.w / (op.px.w * op.mpp);
@@ -383,11 +476,11 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       y += 3;
       // dwarsprofiel met maten onderaan de rechterkolom; de legenda vult de ruimte erboven
       const profielY = kader.y + kader.h - 32;
-      await legenda(doc, f.symbolen, lx, y, legendaBreedte, profielY - 4);
+      await legenda(doc, f.symbolen, lx, y, legendaBreedte, profielY - 4, { omleiding: f.fase.omleiding.length >= 2 });
       dwarsprofielBlok(doc, f, lx, profielY, legendaBreedte - 2);
       // opmerkingen links onder de tekening, naast het tekenhoofd
-      opmerkingenBlok(doc, tekeningOpmerkingen(plan, f), RAND, A3.h - RAND - 42, A3.w - 2 * RAND - 198, A3.h - RAND);
-      tekenhoofd(doc, { project, klant, titel: `Maatregeltekening fase ${f.fase.naam}`, nummer: tnr(), schaal: schaalTekst(mmPerMeter), datum, versie, fase: f.fase.naam, periode: `${f.planning.start} t/m ${f.planning.eind}`, locatie, wegbeheerder });
+      opmerkingenBlok(doc, tekeningOpmerkingen(plan, f), RAND, A3.h - RAND - 42, tekstBreedte, A3.h - RAND);
+      tekenhoofd(doc, { project, klant, titel: `Maatregeltekening fase ${f.fase.naam}`, nummer: tnr(), blad: blad(), schaal: schaalTekst(mmPerMeter, op), datum, versie, fase: f.fase.naam, periode: `${f.planning.start} t/m ${f.planning.eind}`, locatie, wegbeheerder });
     }
 
     // ---------- Omleidingstekeningen ----------
@@ -396,9 +489,9 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       const kader = { x: RAND, y: RAND, w: A3.w - 2 * RAND, h: A3.h - 2 * RAND - 46 };
       const oml = omleidingLijnen(f.fase);
       const pts = [...oml.alle.flat(), ...oml.vracht.flat(), ...f.fase.werkvak];
-      const op = await kaartOpname(pts, 'brt', { werkvakken: [{ lijn: f.fase.werkvak, breedte: Math.max(6, f.fase.werkvakBreedte) }], omleidingen: oml.alle, omleidingenVracht: oml.vracht });
+      const op = await kaartOpname(pts, 'brt', { werkvakken: [{ lijn: f.fase.werkvak, breedte: Math.max(6, f.fase.werkvakBreedte) }], omleidingen: oml.alle, omleidingenVracht: oml.vracht }, undefined, { mmPerPx: kader.w / 1800, padding: 110 });
       if (op.beeld) doc.addImage(op.beeld, 'JPEG', kader.x, kader.y, kader.w, kader.h);
-      await tekenSymbolen(doc, f.symbolen.filter((s) => ['WIU-OML', 'WIU-OML-F', 'WIU-AFGESLOTEN', 'C1', 'C2'].includes(s.code ?? '')), op, kader);
+      await tekenSymbolen(doc, f.symbolen.filter((s) => s.type === 'bord' && OMLEIDING_BORDCODES.includes(s.code ?? '')), op, kader, { lijnen: [...oml.alle, ...oml.vracht, f.fase.werkvak], gereserveerd: [{ x: kader.x + kader.w - 19, y: kader.y + 2, w: 14, h: 20 }, { x: kader.x + 2, y: kader.y + kader.h - 12, w: 62, h: 11 }] });
       doc.rect(kader.x, kader.y, kader.w, kader.h);
       const mmPerMeter = kader.w / (op.px.w * op.mpp);
       noordpijl(doc, kader.x + kader.w - 12, kader.y + 16);
@@ -417,15 +510,15 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
         if (r.vracht) doc.setLineDashPattern([2, 1.2], 0);
         doc.line(RAND, ty - 1, RAND + 9, ty - 1);
         doc.setLineDashPattern([], 0);
-        const t = doc.splitTextToSize(r.tekst, 178).slice(0, 2) as string[];
+        const t = doc.splitTextToSize(r.tekst, tekstBreedte - 12).slice(0, 2) as string[];
         doc.text(t, RAND + 12, ty);
         ty += t.length * 3.4 + 1;
       }
       doc.setDrawColor(0);
       doc.setLineWidth(0.2);
-      const slot = `${adv?.vrachtApart ? 'Vrachtverkeer heeft een eigen route (zie toelichting). ' : ''}Omleidingsborden bij elk beslispunt. Routecode (letter of nummer) in overleg met de wegbeheerder: ........ Strijdige bewegwijzering afdekken. ${adv ? `Route automatisch bepaald (${adv.bron}); beperkingen en andere werken op de route controleren.` : 'Vrije hoogte en breedte, gewichtsbeperkingen en andere werken op de route controleren.'}`;
-      doc.text((doc.splitTextToSize(slot, 190) as string[]).slice(0, Math.max(1, Math.floor((A3.h - RAND - 2 - ty) / 3.4))), RAND, ty + 1);
-      tekenhoofd(doc, { project, klant, titel: `Omleidingstekening fase ${f.fase.naam}`, nummer: tnr(), schaal: schaalTekst(mmPerMeter), datum, versie, fase: f.fase.naam, periode: `${f.planning.start} t/m ${f.planning.eind}`, locatie, wegbeheerder });
+      const slot = `${adv?.vrachtApart ? 'Vrachtverkeer heeft een eigen route (zie toelichting). ' : ''}Routenummer ${routeNummer(f.fase)} op alle omleidingsborden (afstemmen met de wegbeheerder, zelfde naam in Melvin). Tekstbord waar het verkeer de afgesloten weg verlaat, routebord vóór elke afslag, herhaling na tussenliggende kruispunten in het werk bepalen. Strijdige bewegwijzering afdekken. ${adv ? `Route automatisch bepaald (${adv.bron}); beperkingen en andere werken op de route controleren.` : 'Vrije hoogte en breedte, gewichtsbeperkingen en andere werken op de route controleren.'}`;
+      doc.text((doc.splitTextToSize(slot, tekstBreedte) as string[]).slice(0, Math.max(1, Math.floor((A3.h - RAND - 2 - ty) / 3.4))), RAND, ty + 1);
+      tekenhoofd(doc, { project, klant, titel: `Omleidingstekening fase ${f.fase.naam}`, nummer: tnr(), blad: blad(), schaal: schaalTekst(mmPerMeter, op), datum, versie, fase: f.fase.naam, periode: `${f.planning.start} t/m ${f.planning.eind}`, locatie, wegbeheerder });
     }
 
     // ---------- Tekstdelen ----------

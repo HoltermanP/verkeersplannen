@@ -357,8 +357,9 @@ export function tekeningOpmerkingen(plan: PlanUitwerking, fu: FaseUitwerking): s
   const a = fu.keuze.auto;
   return [
     'Plaatsing volgens CROW 96b en de richtlijn van de wegbeheerder.',
-    'Strijdige bestaande bebording en bewegwijzering afdekken; na afloop weer zichtbaar maken.',
-    'De plaats van de borden op de tekening is indicatief; definitieve plaats in het werk bepalen. Geen borden aan lichtmasten.',
+    'Strijdige bestaande RVV-borden afdekken (afplakken of wegdraaien); strijdige bewegwijzering afdekken als het werk langer dan 24 uur duurt. Na afloop weer zichtbaar maken.',
+    'Borden staan vergroot naast de weg; de stip aan de aanhaallijn is de plaats van het bord. Die plaats is indicatief, definitieve plaats in het werk bepalen. Geen borden aan lichtmasten.',
+    'Verkeersborden retroreflecterend klasse III; geleidebakens 1,0 m hoog.',
     a === 'A6' ? `Hulpdiensten: doorgang van ${m(pw.hulpdienstVrijeBreedte)} breed en ${m(pw.hulpdienstVrijeHoogte)} hoog regelen of de omleiding melden bij de veiligheidsregio.`
       : `Hulpdiensten: vrije doorgang ${m(a === 'A0' ? fu.ruimte.rijbaan.origineel : fu.ruimte.restRijbaan)} (eis ${m(pw.hulpdienstVrijeBreedte)} breed, ${m(pw.hulpdienstVrijeHoogte)} hoog).`,
     `CROW 96b-figuur: ${crowNummer(a).startsWith('CROW') ? '........ (in te vullen)' : crowNummer(a)}.`,

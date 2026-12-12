@@ -5,6 +5,7 @@ import type { TabProps } from '../paginas/ProjectPagina';
 import { download, maakBewonersbriefPdf, maakVerkeersplanPdf } from '../pdf';
 import type { Ondergrond } from '../pdok';
 import { Melding, Veld } from '../ui';
+import { FactuurKaart, useFactuur } from './FactuurKaart';
 
 const volgordeStatus = (s: string) => ['ontbreekt', 'handmatig', 'voldaan', 'n.v.t.'].indexOf(s);
 const STATUSSEN: ProjectStatus[] = ['intake', 'in uitwerking', 'ter controle', 'ingediend', 'goedgekeurd', 'afgekeurd', 'uitgevoerd'];
@@ -16,6 +17,8 @@ export function OutputTab({ project, wijzig, plan, klant }: TabProps) {
   const [metBestaand, setMetBestaand] = useState(true);
   const [historie, setHistorie] = useState<{ id: number; opgeslagen: string }[]>([]);
   const [omschrijving, setOmschrijving] = useState('');
+  const [factuurMelding, setFactuurMelding] = useState('');
+  const factuur = useFactuur(project, klant, plan);
   useEffect(() => { api.historie(project.id).then(setHistorie).catch(() => {}); }, [project.id]);
   const bestandsnaam = (ext: string, extra = '') => `${project.projectnummer || 'verkeersplan'}${extra}_v${project.versies.at(-1)?.nummer ?? 1}.${ext}`;
   const totaal = plan.fasen.map((f) => samenvatting(f.controles)).reduce((a, b) => ({ fout: a.fout + b.fout, waarschuwing: a.waarschuwing + b.waarschuwing, ok: a.ok + b.ok, info: 0 }), { fout: 0, waarschuwing: 0, ok: 0, info: 0 });
@@ -37,13 +40,19 @@ export function OutputTab({ project, wijzig, plan, klant }: TabProps) {
         {fout && <Melding soort="fout">{fout}</Melding>}
         <div className="kaartje">
           <h3>Verkeersplan (PDF)</h3>
-          <p className="hint">Voorblad, bestaande situatie, maatregeltekening per fase (A3, met dwarsprofiel, maatvoering, opmerkingen en akkoordvak), omleidingstekening, toelichting, toets aan eisen en aan indieningseisen, planning, stakeholders, materiaallijst, checklist en aanvraaggegevens.</p>
+          <p className="hint">Voorblad, bestaande situatie, maatregeltekening per fase (A3 op ronde schaal, borden vergroot met aanhaallijn, dwarsprofiel, maatvoering, opmerkingen, versietabel en akkoordvak), omleidingstekening met genummerde routeborden, toelichting, toets aan eisen en aan indieningseisen, planning, stakeholders, materiaallijst, checklist en aanvraaggegevens.</p>
           <div className="rij">
             <Veld label="Ondergrond tekening"><select value={ondergrond} onChange={(e) => setOndergrond(e.target.value as Ondergrond)}><option value="bgt">BGT</option><option value="luchtfoto">Luchtfoto</option><option value="grijs">Kaart grijs</option><option value="brt">Kaart</option></select></Veld>
             <label><input type="checkbox" checked={metBestaand} onChange={(e) => setMetBestaand(e.target.checked)} /> Met bestaande situatie</label>
-            <button className="primair" disabled={!!bezig} onClick={() => doe('PDF', async () => download(await maakVerkeersplanPdf(project, klant, plan, { ondergrond, metBestaand }), bestandsnaam('pdf')))}>{bezig === 'PDF' ? 'PDF maken (kaarten laden)...' : 'Download verkeersplan'}</button>
+            <button className="primair" disabled={!!bezig} onClick={() => doe('PDF', async () => {
+              download(await maakVerkeersplanPdf(project, klant, plan, { ondergrond, metBestaand }), bestandsnaam('pdf'));
+              // het plan is geleverd: maak direct de factuur (alleen als die er nog niet is)
+              if (!factuur.factuur) { const f = await factuur.maak(); if (f) setFactuurMelding(`Factuur ${f.nummer} is aangemaakt als concept. Controleer hem hieronder en download de PDF.`); }
+            })}>{bezig === 'PDF' ? 'PDF maken (kaarten laden)...' : 'Download verkeersplan'}</button>
           </div>
         </div>
+        {factuurMelding && <Melding soort="ok">{factuurMelding}</Melding>}
+        <FactuurKaart project={project} plan={plan} wijzig={wijzig} f={factuur} />
         <div className="kaartje">
           <h3>Indieningseisen van wegbeheerders</h3>
           <p className="hint">Wat gemeenten en provincies in hun openbare richtlijnen eisen van tekening en aanvraag (17 richtlijnen, strengste formulering). De eisen van de eigen wegbeheerder gaan voor; de bronnen staan op de pagina Over.</p>

@@ -27,6 +27,33 @@ function hash(t: string): number {
   return h >>> 0;
 }
 
+type P2 = [number, number];
+/** Knip een convex vlak langs alle lijnen f(p) = geheel getal. */
+function knip(poly: P2[], f: (p: P2) => number): P2[][] {
+  let rv = poly.map(f);
+  const k0 = Math.floor(Math.min(...rv) + 1e-7) + 1, k1 = Math.ceil(Math.max(...rv) - 1e-7) - 1;
+  if (k1 < k0) return [poly];
+  const uit: P2[][] = [];
+  let rest = poly;
+  for (let k = k0; k <= k1 && rest.length >= 3; k++) {
+    const onder: P2[] = [], boven: P2[] = [], bv: number[] = [];
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i], b = rest[(i + 1) % rest.length], fa = rv[i] - k, fb = rv[(i + 1) % rest.length] - k;
+      if (fa <= 0) onder.push(a);
+      if (fa >= 0) { boven.push(a); bv.push(rv[i]); }
+      if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) {
+        const t = fa / (fa - fb), q: P2 = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+        onder.push(q); boven.push(q); bv.push(k);
+      }
+    }
+    if (onder.length >= 3) uit.push(onder);
+    rest = boven; rv = bv;
+  }
+  if (rest.length >= 3) uit.push(rest);
+  return uit;
+}
+const FAMILIES: ((p: P2) => number)[] = [(p) => p[0], (p) => p[1], (p) => p[0] + p[1]];
+
 class Bak {
   pos: number[] = []; uv: number[] = []; kleur: number[] = []; norm: number[] = [];
   geometrie(): THREE.BufferGeometry | null {
@@ -99,7 +126,11 @@ export class Scene3D {
   private basisMat = new THREE.MeshStandardMaterial({ color: 0x8b9082, roughness: 1 });
   private sit: Situatie | null = null;
   private cx = 0; private cy = 0; private h0 = 0;
+  /** Hoogteraster van het maaiveldvlak (rijen van noord naar zuid), gelijk aan de hoekpunten van het terrein. */
+  private raster = { nx: 0, ny: 0, d: 2, w: 0, h: 0, y: new Float32Array(0) };
+  private waterpeil = new Map<BgtVlak, number>();
   private opIndex: { bb: [number, number, number, number]; ringen: XY[][]; op: number }[] = [];
+  private wegIndex: { bb: [number, number, number, number]; ringen: XY[][] }[] = [];
   private gevraagd = false;
   private weg = false;
   private waarnemer: ResizeObserver;
@@ -183,7 +214,15 @@ export class Scene3D {
 
   // ---------- coördinaten ----------
   private p(x: number, y: number, z: number): [number, number, number] { return [x - this.cx, z - this.h0, -(y - this.cy)]; }
-  private maaiveldY(x: number, y: number): number { return this.sit ? this.sit.hoogte.maaiveld(x, y) - this.h0 : 0; }
+  /** Hoogte van het terreinvlak: exact dezelfde driehoeken als het getekende maaiveld, zodat vlakken er niet doorheen steken. */
+  private maaiveldY(x: number, y: number): number {
+    const r = this.raster;
+    if (!r.y.length) return 0;
+    const u = Math.min(Math.max((x - this.cx + r.w / 2) / r.d, 0), r.nx), v = Math.min(Math.max((this.cy + r.h / 2 - y) / r.d, 0), r.ny);
+    const ix = Math.min(Math.floor(u), r.nx - 1), iy = Math.min(Math.floor(v), r.ny - 1), fx = u - ix, fy = v - iy;
+    const i = iy * (r.nx + 1) + ix, a = r.y[i], dd = r.y[i + 1], b = r.y[i + r.nx + 1], c = r.y[i + r.nx + 2];
+    return fx + fy <= 1 ? a + fx * (dd - a) + fy * (b - a) : c + (1 - fx) * (b - c) + (1 - fy) * (dd - c);
+  }
   /** Hoogte van het loopvlak (maaiveld plus trottoirband) op een RD-punt. */
   private grondY(x: number, y: number): number {
     let op = 0;
@@ -202,6 +241,7 @@ export class Scene3D {
     wis(this.omgeving, [this.bgtGroep]);
     wis(this.bgtGroep);
     this.opIndex = [];
+    this.wegIndex = [];
     this.bouwBasis(sit);
     this.bouwVlakken(sit);
     this.bouwPanden(sit.panden);
@@ -221,13 +261,30 @@ export class Scene3D {
   /** Maaiveld uit het AHN met de luchtfoto als textuur. */
   private bouwBasis(sit: Situatie) {
     const e = sit.extent, w = e.maxx - e.minx, h = e.maxy - e.miny;
-    const nx = Math.ceil(w / 2), ny = Math.ceil(h / 2);
+    const nx = Math.ceil(w / 2), ny = Math.ceil(h / 2), dx = w / nx, dy = h / ny;
+    const ry = new Float32Array((nx + 1) * (ny + 1));
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) ry[j * (nx + 1) + i] = sit.hoogte.maaiveld(e.minx + i * dx, e.maxy - j * dy) - this.h0;
+    // water: het AHN heeft daar geen maaiveld; leg de bodem onder het waterpeil zodat het water zichtbaar blijft
+    this.waterpeil.clear();
+    for (const v of sit.vlakken) {
+      if (v.laag !== 'waterdeel' || v.ringen[0].length < 3) continue;
+      const ring = v.ringen[0];
+      const peil = Math.min(...ring.map(([x, y]) => sit.hoogte.maaiveld(x, y) - this.h0)) - 0.3;
+      this.waterpeil.set(v, peil);
+      const xs = ring.map((q) => q[0]), ys = ring.map((q) => q[1]), m = 0.75 * dx;
+      const i0 = Math.max(0, Math.floor((Math.min(...xs) - m - e.minx) / dx)), i1 = Math.min(nx, Math.ceil((Math.max(...xs) + m - e.minx) / dx));
+      const j0 = Math.max(0, Math.floor((e.maxy - Math.max(...ys) - m) / dy)), j1 = Math.min(ny, Math.ceil((e.maxy - Math.min(...ys) + m) / dy));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const q: XY = [e.minx + i * dx, e.maxy - j * dy];
+        let raak = inRing(q, ring) && !v.ringen.slice(1).some((g) => inRing(q, g));
+        for (let k = 0; !raak && k < ring.length; k++) raak = afstandTotSegment(q, ring[k], ring[(k + 1) % ring.length]) < m;
+        if (raak) ry[j * (nx + 1) + i] = Math.min(ry[j * (nx + 1) + i], peil - 0.4);
+      }
+    }
+    this.raster = { nx, ny, d: dx, w, h, y: ry };
     const g = new THREE.PlaneGeometry(w, h, nx, ny);
     const pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = this.cx + pos.getX(i), y = this.cy + pos.getY(i);
-      pos.setXYZ(i, pos.getX(i), this.maaiveldY(x, y) - 0.05, -pos.getY(i));
-    }
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, pos.getX(i), ry[i] - 0.05, -pos.getY(i));
     g.computeVertexNormals();
     const [c, ctx] = (() => { const c = document.createElement('canvas'); c.width = sit.luchtfoto[0].w * 2; c.height = sit.luchtfoto[0].h * 2; return [c, c.getContext('2d')!] as const; })();
     ctx.fillStyle = '#8b9082'; ctx.fillRect(0, 0, c.width, c.height);
@@ -245,6 +302,7 @@ export class Scene3D {
         textuur.needsUpdate = true;
         this.vraagRender();
       };
+      img.onerror = () => console.warn('Luchtfoto niet geladen', t.url);
       img.src = t.url;
     }
     const m = new THREE.Mesh(g, this.basisMat);
@@ -252,37 +310,53 @@ export class Scene3D {
     this.omgeving.add(m);
   }
 
-  /** Trianguleer een vlak (RD-ringen) en leg het op de hoogte die hoogteFn geeft. Geeft de driehoeken terug (scène x, z). */
-  private vlak(ringen: XY[][], bak: Bak, hoogteFn: (x: number, y: number) => number, rand?: { bak: Bak; diepte: number }): number[] {
+  /** Trianguleer een vlak (RD-ringen) en leg het op de hoogte die hoogteFn geeft. De driehoeken worden langs het
+   *  terreinraster geknipt, zodat het vlak het maaiveld overal volgt. Geeft de ongeknipte driehoeken terug (scène x, z). */
+  private vlak(ringen: XY[][], bak: Bak, hoogteFn: (x: number, y: number) => number, rand?: { bak: Bak; diepte: number }, plat = false): number[] {
     const schoon = ringen.map((r) => (r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r.slice(0, -1) : r)).filter((r) => r.length >= 3);
     if (!schoon.length) return [];
     const v2 = schoon.map((r) => r.map(([x, y]) => new THREE.Vector2(x - this.cx, -(y - this.cy))));
-    const alle = schoon.flat();
-    const ys = alle.map(([x, y]) => hoogteFn(x, y));
     const tris = THREE.ShapeUtils.triangulateShape(v2[0], v2.slice(1));
     const vlak2 = v2.flat();
+    const R = this.raster, d = R.d || 2, ox = R.w / 2, oz = R.h / 2;
+    const naarRaster = (p: THREE.Vector2): P2 => [(p.x + ox) / d, (p.y + oz) / d];
+    const yVan = (x: number, z: number) => hoogteFn(x + this.cx, this.cy - z);
+    const punt = (q: P2) => { const x = q[0] * d - ox, z = q[1] * d - oz; bak.pos.push(x, yVan(x, z), z); bak.uv.push(x, z); };
     const uit: number[] = [];
     for (const [a, b0, c0] of tris) {
       const A = vlak2[a];
       let b = b0, c = c0;
       // normaal omhoog
       if ((vlak2[b].y - A.y) * (vlak2[c].x - A.x) - (vlak2[b].x - A.x) * (vlak2[c].y - A.y) < 0) { b = c0; c = b0; }
-      for (const i of [a, b, c]) {
-        bak.pos.push(vlak2[i].x, ys[i], vlak2[i].y);
-        bak.uv.push(vlak2[i].x, vlak2[i].y);
-        uit.push(vlak2[i].x, vlak2[i].y);
+      for (const i of [a, b, c]) uit.push(vlak2[i].x, vlak2[i].y);
+      let delen: P2[][] = [[naarRaster(A), naarRaster(vlak2[b]), naarRaster(vlak2[c])]];
+      if (!plat) for (const f of FAMILIES) delen = delen.flatMap((p) => knip(p, f));
+      for (const p of delen) for (let i = 1; i < p.length - 1; i++) {
+        if (Math.abs((p[i][0] - p[0][0]) * (p[i + 1][1] - p[0][1]) - (p[i + 1][0] - p[0][0]) * (p[i][1] - p[0][1])) < 1e-9) continue;
+        punt(p[0]); punt(p[i]); punt(p[i + 1]);
       }
     }
     if (rand) {
-      let basis = 0;
       for (const r of v2) {
         for (let i = 0; i < r.length; i++) {
-          const j = (i + 1) % r.length, p = r[i], q = r[j], yp = ys[basis + i], yq = ys[basis + j];
-          rand.bak.pos.push(p.x, yp, p.y, q.x, yq, q.y, q.x, yq - rand.diepte, q.y, p.x, yp, p.y, q.x, yq - rand.diepte, q.y, p.x, yp - rand.diepte, p.y);
-          const up = p.x + p.y, uq = q.x + q.y;
-          rand.bak.uv.push(up, yp, uq, yq, uq, yq - rand.diepte, up, yp, uq, yq - rand.diepte, up, yp - rand.diepte);
+          const p = naarRaster(r[i]), q = naarRaster(r[(i + 1) % r.length]);
+          // knippunten van deze zijde met de rasterlijnen
+          const ts = [0, 1];
+          if (!plat) for (const f of FAMILIES) {
+            const fp = f(p), fq = f(q);
+            for (let k = Math.floor(Math.min(fp, fq) + 1e-7) + 1; k <= Math.ceil(Math.max(fp, fq) - 1e-7) - 1; k++) ts.push((k - fp) / (fq - fp));
+          }
+          ts.sort((m, n) => m - n);
+          for (let k = 1; k < ts.length; k++) {
+            if (ts[k] - ts[k - 1] < 1e-9) continue;
+            const x0 = (p[0] + ts[k - 1] * (q[0] - p[0])) * d - ox, z0 = (p[1] + ts[k - 1] * (q[1] - p[1])) * d - oz;
+            const x1 = (p[0] + ts[k] * (q[0] - p[0])) * d - ox, z1 = (p[1] + ts[k] * (q[1] - p[1])) * d - oz;
+            const y0 = yVan(x0, z0), y1 = yVan(x1, z1);
+            rand.bak.pos.push(x0, y0, z0, x1, y1, z1, x1, y1 - rand.diepte, z1, x0, y0, z0, x1, y1 - rand.diepte, z1, x0, y0 - rand.diepte, z0);
+            const u0 = x0 + z0, u1 = x1 + z1;
+            rand.bak.uv.push(u0, y0, u1, y1, u1, y1 - rand.diepte, u0, y0, u1, y1 - rand.diepte, u0, y0 - rand.diepte);
+          }
         }
-        basis += r.length;
       }
     }
     return uit;
@@ -298,10 +372,14 @@ export class Scene3D {
       if (!soort) continue;
       let hoogteFn = (x: number, y: number) => this.maaiveldY(x, y) + soort.op;
       if (soort.mat === 'water') {
-        const laagste = Math.min(...v.ringen[0].map(([x, y]) => this.maaiveldY(x, y))) + soort.op;
-        hoogteFn = () => laagste;
+        const peil = this.waterpeil.get(v) ?? Math.min(...v.ringen[0].map(([x, y]) => this.maaiveldY(x, y))) + soort.op;
+        hoogteFn = () => peil;
       }
-      const tris = this.vlak(v.ringen, bak(soort.mat), hoogteFn, soort.rand ? { bak: bak(soort.mat === 'tuinmuur' ? 'tuinmuur' : 'band'), diepte: soort.rand } : undefined);
+      const tris = this.vlak(v.ringen, bak(soort.mat), hoogteFn, soort.rand ? { bak: bak(soort.mat === 'tuinmuur' ? 'tuinmuur' : 'band'), diepte: soort.rand } : undefined, soort.mat === 'water');
+      if (v.laag === 'wegdeel' && !/voetpad|voetgangers/.test(v.functie.toLowerCase())) {
+        const xs = v.ringen[0].map((q) => q[0]), ys = v.ringen[0].map((q) => q[1]);
+        this.wegIndex.push({ bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], ringen: v.ringen });
+      }
       if (soort.op > 0 && soort.mat !== 'tuinmuur') {
         const xs = v.ringen[0].map((q) => q[0]), ys = v.ringen[0].map((q) => q[1]);
         this.opIndex.push({ bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], ringen: v.ringen, op: soort.op });
@@ -499,6 +577,22 @@ export class Scene3D {
   }
 
   // ---------- verkeersplan ----------
+  /** Het deel van de werkvaklijn (stations) dat binnen het geladen gebied ligt, rond het midden van de scène. */
+  private zichtDeel(lijn: Lijn): [number, number] {
+    const e = this.sit!.extent, L = lijn.lengte, m = 12;
+    const binnen = (s: number) => { const q = lijn.punt(s); return q[0] > e.minx + m && q[0] < e.maxx - m && q[1] > e.miny + m && q[1] < e.maxy - m; };
+    let sc = 0, best = Infinity;
+    for (let s = 0; s <= L; s += 2) { const q = lijn.punt(s), dd = Math.hypot(q[0] - this.cx, q[1] - this.cy); if (dd < best) { best = dd; sc = s; } }
+    let s0 = sc, s1 = sc;
+    while (s0 - 2 >= 0 && binnen(s0 - 2)) s0 -= 2;
+    while (s1 + 2 <= L && binnen(s1 + 2)) s1 += 2;
+    return [s0 < 2 ? 0 : s0, s1 > L - 2 ? L : s1];
+  }
+  private opWeg(q: XY): boolean {
+    return this.wegIndex.some((v) => q[0] >= v.bb[0] && q[0] <= v.bb[2] && q[1] >= v.bb[1] && q[1] <= v.bb[3] && inRing(q, v.ringen[0]) && !v.ringen.slice(1).some((g) => inRing(q, g)));
+  }
+  private inGebied(q: XY): boolean { const e = this.sit!.extent; return q[0] > e.minx && q[0] < e.maxx && q[1] > e.miny && q[1] < e.maxy; }
+
   zetPlan(plan: PlanInvoer) {
     this.plan = plan;
     wis(this.planGroep);
@@ -506,7 +600,9 @@ export class Scene3D {
     const lijn = plan.werkvak.length >= 2 ? new Lijn(plan.werkvak) : null;
 
     if (lijn) {
-      const strook = (halfL: number, halfR: number): XY[][] => [[...lijn.cum.map((s) => lijn.offset(s, halfL)), ...[...lijn.cum].reverse().map((s) => lijn.offset(s, halfR))]];
+      const [s0, s1] = this.zichtDeel(lijn);
+      const stations = [s0, ...lijn.cum.filter((c) => c > s0 + 0.01 && c < s1 - 0.01), s1];
+      const strook = (halfL: number, halfR: number): XY[][] => [[...stations.map((s) => lijn.offset(s, halfL)), ...[...stations].reverse().map((s) => lijn.offset(s, halfR))]];
       const zand = new Bak(), grond = new Bak();
       const b = plan.breedte;
       this.vlak(strook(b / 2, -b / 2), zand, (x, y) => this.grondY(x, y) + 0.03);
@@ -517,7 +613,7 @@ export class Scene3D {
         const r = willekeur(5), bult = Math.min(1.2, b * 0.3), midden = -kant * (b / 2 - bult / 2 - 0.12);
         const profiel = [[-0.5, 0], [-0.28, 0.55], [0, 1], [0.28, 0.6], [0.5, 0]];
         let vorige: number[][] | null = null;
-        for (let s = 0.4; s <= lijn.lengte - 0.4; s += 0.6) {
+        for (let s = s0 + 0.4; s <= s1 - 0.4; s += 0.6) {
           const top = bult * (0.33 + r() * 0.16) * Math.min(1, s / 1.2, (lijn.lengte - s) / 1.2);
           const rij = profiel.map(([o, hh]) => {
             const q = lijn.offset(s, midden + o * bult + (r() - 0.5) * 0.08);
@@ -552,9 +648,10 @@ export class Scene3D {
     const eerste = new Map([...bordGroepen.values()].map((g) => [g[0].id, g.slice(1)]));
     for (const sym of plan.symbolen) {
       if (sym.type === 'bord' && !eerste.has(sym.id)) continue;
+      const q = naarRD(sym.positie) as XY;
+      if (!this.inGebied(q)) continue;
       const obj = maakMaterieel(sym, eerste.get(sym.id));
       if (!obj) continue;
-      const q = naarRD(sym.positie);
       let rx = 0, ry = 1, s = 0, L = 0;
       if (lijn) { L = lijn.lengte; s = station(lijn, q); [rx, ry] = lijn.richting(Math.min(Math.max(s, 0), L)); }
       // scène-richting van de lijn: (rx, -ry)
@@ -582,6 +679,8 @@ export class Scene3D {
     this.sky.material.uniforms.sunPosition.value.copy(richting);
     const kracht = Math.max(0, Math.min(1, Math.sin(Math.max(hoogte, 0)) * 3.2));
     this.zon.intensity = 5.5 * kracht;
+    // lage (winter)zon: sluitertijd omhoog, anders wordt het maaiveld te donker
+    this.renderer.toneMappingExposure = 0.6 * Math.pow(0.84 / Math.max(0.2, Math.sin(Math.max(hoogte, 0))), 0.35);
     this.zon.color.setHSL(0.09, 0.75 * (1 - kracht) + 0.12, 0.5 + 0.45 * kracht);
     this.hemel.intensity = 0.1 + 0.3 * kracht;
     (this.scene.fog as THREE.Fog).color.setHSL(0.58, 0.25, 0.12 + 0.68 * Math.max(0.05, kracht));
@@ -619,10 +718,11 @@ export class Scene3D {
     const plan = this.plan;
     if (!plan || plan.werkvak.length < 2 || !this.sit) { this.controls.target.set(0, 0, 0); this.camera.position.set(0, 110, 150); this.controls.update(); return; }
     const lijn = new Lijn(plan.werkvak);
-    const m = lijn.punt(lijn.lengte / 2), [rx, ry] = lijn.richting(lijn.lengte / 2);
+    const [s0, s1] = this.zichtDeel(lijn), sm = (s0 + s1) / 2;
+    const m = lijn.punt(sm), [rx, ry] = lijn.richting(sm);
     let nx = -ry, ny = rx;
     if (ny > 0) { nx = -nx; ny = -ny; } // camera aan de zuidkant
-    const d = Math.max(45, lijn.lengte * 0.75 + 30);
+    const d = Math.max(45, (s1 - s0) * 0.75 + 30);
     this.controls.target.set(m[0] - this.cx, this.grondY(m[0], m[1]), -(m[1] - this.cy));
     this.camera.position.set(m[0] + nx * d * 0.75 - this.cx + rx * d * 0.3, this.controls.target.y + d * 0.95, -(m[1] + ny * d * 0.75 - this.cy) - ry * d * 0.3);
     this.controls.update();
@@ -636,7 +736,15 @@ export class Scene3D {
     const lijn = new Lijn(plan.werkvak);
     const t = plan.zijde === 'links' ? -1 : 1;
     const o = t * (plan.breedte / 2 + 1.6);
-    const oog = lijn.offset(kant ? lijn.lengte + afstand : -afstand, o), doel = lijn.offset(kant ? lijn.lengte + afstand - 30 : -afstand + 30, o);
+    // bij een werkvak dat langer is dan het geladen gebied: kijk vanaf de rand van het zichtbare deel
+    const [s0, s1] = this.sit ? this.zichtDeel(lijn) : [0, lijn.lengte];
+    const buiten = kant ? s1 >= lijn.lengte : s0 <= 0, rand = kant ? s1 : s0, naarBuiten = kant ? 1 : -1;
+    // standplaats op de weg zoeken: in het verlengde van de lijn ligt niet altijd een rijbaan (T-kruising, bocht)
+    let sOog = rand + (buiten ? naarBuiten * afstand : 0), oo = o;
+    zoek: for (const a of buiten ? [afstand, 30, 18, 8, 0, -15] : [0, -15, -30]) for (const zij of [o, -o, 0]) {
+      if (this.opWeg(lijn.offset(rand + naarBuiten * a, zij) as XY)) { sOog = rand + naarBuiten * a; oo = zij; break zoek; }
+    }
+    const oog = lijn.offset(sOog, oo), doel = lijn.offset(sOog - naarBuiten * 30, oo * 0.4);
     this.camera.position.set(oog[0] - this.cx, this.grondY(oog[0], oog[1]) + 1.25, -(oog[1] - this.cy));
     this.controls.target.set(doel[0] - this.cx, this.grondY(doel[0], doel[1]) + 1.0, -(doel[1] - this.cy));
     this.controls.update();
@@ -653,7 +761,10 @@ export class Scene3D {
   private render() {
     // schaduwgebied volgt het beeld: scherp dichtbij, ruim van veraf
     const doel = this.controls.target;
-    const bereikS = Math.min(320, Math.max(45, this.camera.position.distanceTo(doel) * 1.3));
+    const afstand = this.camera.position.distanceTo(doel);
+    const near = Math.min(8, Math.max(0.3, afstand * 0.012));
+    if (Math.abs(near - this.camera.near) > 0.01) { this.camera.near = near; this.camera.updateProjectionMatrix(); }
+    const bereikS = Math.min(320, Math.max(45, afstand * 1.3));
     const richting: THREE.Vector3 = this.zon.userData.richting ?? new THREE.Vector3(0.3, 0.8, 0.3);
     this.zon.target.position.copy(doel);
     this.zon.position.copy(doel).addScaledVector(richting, 600);
@@ -733,6 +844,12 @@ function bereik(poly: [number, number][], u: number): [number, number] | null {
 }
 
 /** Afstand langs de lijn van de loodrechte projectie van p; negatief vóór het begin, groter dan de lengte voorbij het eind. */
+function afstandTotSegment(p: XY, a: XY, b: XY): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
 function station(l: Lijn, p: XY): number {
   let best = Infinity, s = 0;
   for (let i = 1; i < l.pts.length; i++) {

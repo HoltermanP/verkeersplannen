@@ -55,15 +55,6 @@ export const WERKTYPES: Werktype[] = [
     vragen: ['Moet de sleuf de hele rijbaan oversteken (fasering per helft)?', 'Is ’s nachts rijden over rijplaten mogelijk?'],
   },
   {
-    id: 'gestuurde-boring',
-    naam: 'Gestuurde boring',
-    omschrijving: 'Horizontaal gestuurde boring met in- en uittredeput; werkvak bij de boorstelling.',
-    positie: 'berm', werkvakBreedte: 3.0, werkvakLengte: 25, duurWerkdagen: 3, werktijden: 'dag',
-    werkmethode: 'Boorstelling bij intredepunt, uittredeput aan de overzijde, intrekken buis',
-    materieel: 'Boorstelling, mixer/bentoniet, vrachtwagen, graafmachine', graafwerk: true,
-    vragen: ['Waar staan boorstelling en uittredeput?', 'Hoe lang is de buis die op straat wordt uitgelegd?'],
-  },
-  {
     id: 'kast-plaatsen',
     naam: 'Kast plaatsen',
     omschrijving: 'Plaatsen of vervangen van een kast (verdeelkast, glasvezelkast, laadpaal).',

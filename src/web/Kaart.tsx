@@ -215,7 +215,7 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
     const nieuw = new Set<string>();
     for (const s of props.symbolen ?? []) {
       nieuw.add(s.id);
-      const sleutel = `${s.type}|${s.code}|${s.label}|${props.geselecteerd === s.id}|${props.symbolenBewerkbaar}`;
+      const sleutel = `${s.type}|${s.code}|${s.label}|${s.tekst}|${s.nummer}|${s.pijl}|${props.geselecteerd === s.id}|${props.symbolenBewerkbaar}`;
       const bestaand = huidig.get(s.id);
       if (bestaand && bestaand.sleutel === sleutel) {
         bestaand.m.setLngLat(s.positie);
@@ -224,7 +224,7 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
       bestaand?.m.remove();
       const el = document.createElement('div');
       el.className = 'symbool' + (props.geselecteerd === s.id ? ' geselecteerd' : '');
-      el.innerHTML = symboolSvg(s.type, s.code, s.label);
+      el.innerHTML = symboolSvg(s.type, s.code, s.label, 28, s);
       el.title = s.label ?? s.type;
       el.addEventListener('click', (ev) => { ev.stopPropagation(); propsRef.current.onSelecteer?.(s.id); });
       const mk = new Marker({ element: el, draggable: Boolean(props.symbolenBewerkbaar) }).setLngLat(s.positie).addTo(m);

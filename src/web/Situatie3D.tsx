@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { naarRD, type Fase, type Symbool } from '../core';
+import { Lijn, naarRD, type Fase, type Symbool } from '../core';
 import { laadSituatie, type Extent, type XY } from './drie/data';
 import { Scene3D } from './drie/scene';
 
@@ -12,11 +12,23 @@ interface Props {
   hoogte?: number | string;
 }
 
-const MARGE = 70, MAX = 640;
+const MARGE = 70, MAX = 640, DEEL = 400;
 
-function bepaalExtent(werkvak: XY[], symbolen: XY[]): Extent {
-  const mx = werkvak.reduce((s, p) => s + p[0], 0) / werkvak.length, my = werkvak.reduce((s, p) => s + p[1], 0) / werkvak.length;
-  const pts = [...werkvak, ...symbolen.filter((p) => Math.hypot(p[0] - mx, p[1] - my) < MAX / 2)];
+/** Aantal delen waarin een lang werkvak wordt getoond (de omgeving wordt per deel geladen). */
+function aantalDelen(werkvak: XY[]): number {
+  return werkvak.length >= 2 ? Math.max(1, Math.ceil(new Lijn(werkvak).lengte / DEEL - 0.3)) : 1;
+}
+
+function bepaalExtent(werkvak: XY[], symbolen: XY[], deel: number, delen: number): Extent {
+  let vak = werkvak, mx = werkvak[0][0], my = werkvak[0][1];
+  if (werkvak.length >= 2) {
+    const lijn = new Lijn(werkvak), stap = lijn.lengte / delen, s0 = deel * stap, s1 = s0 + stap;
+    vak = [];
+    for (let s = s0; s < s1; s += 10) vak.push(lijn.punt(s) as XY);
+    vak.push(lijn.punt(s1) as XY);
+    [mx, my] = lijn.punt((s0 + s1) / 2);
+  }
+  const pts = [...vak, ...symbolen.filter((p) => Math.hypot(p[0] - mx, p[1] - my) < MAX / 2)];
   let minx = Math.min(...pts.map((p) => p[0])) - MARGE, maxx = Math.max(...pts.map((p) => p[0])) + MARGE;
   let miny = Math.min(...pts.map((p) => p[1])) - MARGE, maxy = Math.max(...pts.map((p) => p[1])) + MARGE;
   if (maxx - minx > MAX) { minx = mx - MAX / 2; maxx = mx + MAX / 2; }
@@ -39,7 +51,10 @@ export function Situatie3D({ fase, symbolen, datum, projectnaam, hoogte }: Props
   const dag = datum && /^\d{4}-\d{2}-\d{2}$/.test(datum) ? datum : new Date().toISOString().slice(0, 10);
 
   const werkvak = useMemo(() => fase.werkvak.map(naarRD) as XY[], [fase.werkvak]);
-  const extent = useMemo(() => (werkvak.length ? bepaalExtent(werkvak, symbolen.map((s) => naarRD(s.positie) as XY)) : null), [werkvak, symbolen]);
+  const delen = useMemo(() => aantalDelen(werkvak), [werkvak]);
+  const [deelKeuze, setDeel] = useState(0);
+  const deel = Math.min(deelKeuze, delen - 1);
+  const extent = useMemo(() => (werkvak.length ? bepaalExtent(werkvak, symbolen.map((s) => naarRD(s.positie) as XY), deel, delen) : null), [werkvak, symbolen, deel, delen]);
   const extentSleutel = extent ? `${extent.minx},${extent.miny},${extent.maxx},${extent.maxy}` : '';
 
   useEffect(() => {
@@ -112,6 +127,13 @@ export function Situatie3D({ fase, symbolen, datum, projectnaam, hoogte }: Props
             <button className={ondergrond === 'luchtfoto' ? 'actief' : ''} onClick={() => setOndergrond('luchtfoto')}>Luchtfoto</button>
           </div>
           <div className="drie-balk">
+            {delen > 1 && (
+              <span className="drie-deel" title="Een lang werkvak wordt in delen getoond; de omgeving wordt per deel geladen">
+                <button disabled={deel === 0} onClick={() => setDeel(deel - 1)}>‹</button>
+                Deel {deel + 1}/{delen}
+                <button disabled={deel === delen - 1} onClick={() => setDeel(deel + 1)}>›</button>
+              </span>
+            )}
             <button onClick={() => scene.current?.overzicht()}>Overzicht</button>
             <button onClick={() => scene.current?.nadering(0)} title="Ooghoogte bestuurder, vanaf het begin van de werkvaklijn">Nadering 1</button>
             <button onClick={() => scene.current?.nadering(1)} title="Ooghoogte bestuurder, vanaf het eind van de werkvaklijn">Nadering 2</button>

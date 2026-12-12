@@ -14,6 +14,9 @@ export function KlantFormulier({ klant, onChange }: { klant: Omit<Klant, 'id'>; 
       <Veld label="Telefoon"><input value={klant.telefoon} onChange={(e) => z({ telefoon: e.target.value })} /></Veld>
       <Veld label="24/7 calamiteitennummer" hint="Verplicht bij de meeste wegbeheerders"><input value={klant.calamiteitennummer} onChange={(e) => z({ calamiteitennummer: e.target.value })} /></Veld>
       <Veld label="E-mail"><input value={klant.email} onChange={(e) => z({ email: e.target.value })} /></Veld>
+      <Veld label="Factuuradres" hint="Straat en huisnummer"><input value={klant.adres ?? ''} onChange={(e) => z({ adres: e.target.value })} /></Veld>
+      <Veld label="Postcode en plaats"><input value={klant.postcodePlaats ?? ''} onChange={(e) => z({ postcodePlaats: e.target.value })} /></Veld>
+      <Veld label="E-mail voor facturen" hint="Leeg = gewone e-mail"><input value={klant.factuurEmail ?? ''} onChange={(e) => z({ factuurEmail: e.target.value })} /></Veld>
       <Veld label="BRL 9101-gecertificeerd"><select value={klant.brl9101 ? 'ja' : 'nee'} onChange={(e) => z({ brl9101: e.target.value === 'ja' })}><option value="nee">Nee</option><option value="ja">Ja</option></select></Veld>
     </div>
   );

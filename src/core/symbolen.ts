@@ -26,6 +26,9 @@ export const BORDEN: Record<string, BordDefinitie> = {
   'WIU-OML': { code: 'WIU-OML', naam: 'Omleiding (route)', vorm: 'rechthoek-geel', tekst: 'OMLEIDING', rvv: false },
   'WIU-OML-F': { code: 'WIU-OML-F', naam: 'Omleiding fietsers', vorm: 'rechthoek-geel', tekst: 'OML. FIETS', rvv: false },
   'WIU-AFGESLOTEN': { code: 'WIU-AFGESLOTEN', naam: 'Weg afgesloten, vooraankondiging', vorm: 'rechthoek-geel', tekst: 'AFGESLOTEN', rvv: false },
+  'WIU-TEKST': { code: 'WIU-TEKST', naam: 'Tekstbord afsluiting met routenummer', vorm: 'rechthoek-geel', tekst: 'TEKSTBORD', rvv: false },
+  'WIU-ROUTE': { code: 'WIU-ROUTE', naam: 'Routebord omleiding (nummer en pijl)', vorm: 'rechthoek-geel', tekst: 'ROUTE', rvv: false },
+  'WIU-EINDE': { code: 'WIU-EINDE', naam: 'Einde omleiding', vorm: 'rechthoek-geel', tekst: 'EINDE OML.', rvv: false },
   'WIU-FIETS-RIJBAAN': { code: 'WIU-FIETS-RIJBAAN', naam: 'Fietsers op de rijbaan', vorm: 'rechthoek-geel', tekst: 'FIETSERS RIJBAAN', rvv: false },
   'WIU-VOET-OVERSTEEK': { code: 'WIU-VOET-OVERSTEEK', naam: 'Voetgangers oversteken', vorm: 'rechthoek-geel', tekst: 'VOETGANGERS OVERSTEKEN', rvv: false },
   'WIU-BESTEMMING': { code: 'WIU-BESTEMMING', naam: 'Onderbord: uitgezonderd bestemmingsverkeer', vorm: 'rechthoek-blauw', tekst: 'UITGEZ. BESTEMMING', rvv: false },
@@ -45,7 +48,7 @@ export const SYMBOOL_NAMEN: Record<SymboolType, string> = {
   rijplaat: 'Rijplaat',
   loopplank: 'Loopplank met leuning',
   keet: 'Keet / opslag',
-  tekst: 'Tekst',
+  tekst: 'Tekst met aanhaallijn',
 };
 
 export function symboolOmschrijving(type: SymboolType, code?: string): string {

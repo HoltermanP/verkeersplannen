@@ -1,4 +1,4 @@
-import type { GebiedProfiel, GemeenteProfiel, Intake, Klant, LngLat, Project } from '../core';
+import { vulInstellingenAan, type Factuur, type FactuurVoorstel, type GebiedProfiel, type GemeenteProfiel, type Instellingen, type Intake, type Klant, type LngLat, type Project } from '../core';
 
 async function vraag<T>(pad: string, opties: RequestInit = {}): Promise<T> {
   const res = await fetch(pad, { ...opties, headers: { 'Content-Type': 'application/json', ...(opties.headers ?? {}) } });
@@ -31,6 +31,11 @@ export const api = {
   bewaarGemeente: (g: GemeenteProfiel) => vraag<GemeenteProfiel>(`/api/profielen/gemeenten/${g.code}`, { method: 'PUT', body: json(g) }),
   bewaarGebied: (g: GebiedProfiel) => vraag<GebiedProfiel>(`/api/profielen/gebieden/${g.id}`, { method: 'PUT', body: json(g) }),
   verwijderGebied: (id: string) => vraag(`/api/profielen/gebieden/${id}`, { method: 'DELETE' }),
+  instellingen: async () => vulInstellingenAan(await vraag<Partial<Instellingen>>('/api/instellingen')),
+  bewaarInstellingen: (i: Instellingen) => vraag<Instellingen>('/api/instellingen', { method: 'PUT', body: json(i) }),
+  facturen: (projectId?: string) => vraag<Factuur[]>('/api/facturen' + (projectId ? `?project=${encodeURIComponent(projectId)}` : '')),
+  nieuweFactuur: (f: FactuurVoorstel) => vraag<Factuur>('/api/facturen', { method: 'POST', body: json(f) }),
+  bewaarFactuur: (f: Factuur) => vraag<Factuur>(`/api/facturen/${f.id}`, { method: 'PUT', body: json(f) }),
   osm: (query: string) => vraag<{ elements: OsmElement[]; osm3s?: { timestamp_osm_base?: string } }>('/api/osm', { method: 'POST', body: json({ query }) }),
 };
 

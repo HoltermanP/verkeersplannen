@@ -34,7 +34,8 @@ export function naarDXF(fasen: FaseUitwerking[]): string {
       const p = naarRD(s.positie);
       const laag = s.type === 'bord' ? 'BORDEN' : s.type === 'baken' ? 'BAKENS' : ['afzethek', 'schrikhek', 'barrier'].includes(s.type) ? 'AFZETTING' : 'OVERIG';
       g(0, 'CIRCLE'); g(8, laag); g(10, p[0].toFixed(3)); g(20, p[1].toFixed(3)); g(30, 0); g(40, s.type === 'bord' ? 0.5 : 0.2);
-      if (s.type === 'bord') tekst('TEKST', [p[0] + 0.7, p[1]], s.code ?? symboolOmschrijving(s.type), 0.5);
+      if (s.type === 'bord') tekst('TEKST', [p[0] + 0.7, p[1]], `${s.code ?? symboolOmschrijving(s.type)}${s.nummer ? ' route ' + s.nummer : ''}${s.pijl ? ' ' + s.pijl : ''}${s.tekst ? ' ' + s.tekst.replace(/\n/g, ' ') : ''}`, 0.5);
+      if (s.type === 'tekst' && s.label) tekst('TEKST', [p[0] + 0.7, p[1]], s.label, 0.5);
     }
   }
   g(0, 'ENDSEC'); g(0, 'EOF');

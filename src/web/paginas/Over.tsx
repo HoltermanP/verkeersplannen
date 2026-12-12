@@ -13,6 +13,7 @@ export function Over() {
         <li>Planning: aanvraagtermijn, werkbare uren, decemberstop, feestdagen, schoolvakanties, evenementen.</li>
         <li>Tekening en controle: automatische plaatsing van borden en afzetting, slepen en aanvullen, live regelcontrole.</li>
         <li>Output: PDF-tekeningenset met toelichting, bewonersbrief, DXF, aanvraaggegevens.</li>
+        <li>Factuur: bij het downloaden van het verkeersplan maakt de app een conceptfactuur tegen het vaste tarief van de complexiteitsklasse (pagina Tarieven). Het nummer is doorlopend per jaar; na verzending ligt de factuur vast.</li>
       </ol>
       <h2>Wat nog aanname of stub is</h2>
       <ul>

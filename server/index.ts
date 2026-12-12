@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
-import type { GebiedProfiel, GemeenteProfiel, Intake, Klant, LngLat, Project } from '../src/core';
+import type { Factuur, GebiedProfiel, GemeenteProfiel, Instellingen, Intake, Klant, LngLat, Project } from '../src/core';
 import { db, DB_PAD, nu, tabel } from './db';
 
 const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
@@ -109,6 +109,53 @@ app.put<{ Params: { id: string }; Body: GebiedProfiel }>('/api/profielen/gebiede
 app.delete<{ Params: { id: string } }>('/api/profielen/gebieden/:id', async (req) => {
   db.prepare('DELETE FROM gebied_profielen WHERE id = ?').run(req.params.id);
   return { ok: true };
+});
+
+// ---------- Instellingen (tarieven en bedrijfsgegevens) ----------
+app.get('/api/instellingen', async () => {
+  const r = db.prepare("SELECT data FROM instellingen WHERE sleutel = 'algemeen'").get() as { data: string } | undefined;
+  return r ? JSON.parse(r.data) : {};
+});
+app.put<{ Body: Instellingen }>('/api/instellingen', async (req) => {
+  db.prepare("INSERT INTO instellingen (sleutel, data, gewijzigd) VALUES ('algemeen', ?, ?) ON CONFLICT(sleutel) DO UPDATE SET data = excluded.data, gewijzigd = excluded.gewijzigd").run(JSON.stringify(req.body), nu());
+  return req.body;
+});
+
+// ---------- Facturen ----------
+// Facturen krijgen een doorlopend nummer per jaar en worden niet verwijderd (bewaarplicht).
+// Een concept mag opnieuw worden opgesteld; na verzending ligt de inhoud vast en wijzigt alleen de status.
+const factuurRij = (id: string) => {
+  const r = db.prepare('SELECT data FROM facturen WHERE id = ?').get(id) as { data: string } | undefined;
+  return r ? (JSON.parse(r.data) as Factuur) : undefined;
+};
+const bewaarFactuur = (f: Factuur) => {
+  db.prepare('INSERT INTO facturen (id, nummer, project_id, data, gewijzigd) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, gewijzigd = excluded.gewijzigd').run(f.id, f.nummer, f.projectId, JSON.stringify(f), nu());
+  return f;
+};
+app.get<{ Querystring: { project?: string } }>('/api/facturen', async (req) => {
+  const rijen = (req.query.project
+    ? db.prepare('SELECT data FROM facturen WHERE project_id = ? ORDER BY nummer DESC').all(req.query.project)
+    : db.prepare('SELECT data FROM facturen ORDER BY nummer DESC').all()) as { data: string }[];
+  return rijen.map((r) => JSON.parse(r.data));
+});
+app.post<{ Body: Omit<Factuur, 'id' | 'nummer'> }>('/api/facturen', async (req, rep) => {
+  const datum = String(req.body?.datum ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datum) || !Array.isArray(req.body.regels)) return rep.code(400).send({ fout: 'Ongeldige factuur' });
+  const prefix = `F${datum.slice(0, 4)}-`;
+  const laatste = db.prepare('SELECT nummer FROM facturen WHERE nummer LIKE ? ORDER BY nummer DESC LIMIT 1').get(prefix + '%') as { nummer: string } | undefined;
+  const volgnummer = (laatste ? Number(laatste.nummer.slice(prefix.length)) : 0) + 1;
+  return bewaarFactuur({ ...req.body, id: randomUUID(), nummer: prefix + String(volgnummer).padStart(4, '0'), status: 'concept' });
+});
+app.put<{ Params: { id: string }; Body: Factuur }>('/api/facturen/:id', async (req, rep) => {
+  const oud = factuurRij(req.params.id);
+  if (!oud) return rep.code(404).send({ fout: 'Factuur niet gevonden' });
+  const status = req.body.status;
+  if (!['concept', 'verzonden', 'betaald'].includes(status)) return rep.code(400).send({ fout: 'Ongeldige status' });
+  if (oud.status !== 'concept') {
+    if (status === 'concept') return rep.code(409).send({ fout: 'Een verzonden factuur kan niet terug naar concept. Corrigeer met een creditfactuur.' });
+    return bewaarFactuur({ ...oud, status });
+  }
+  return bewaarFactuur({ ...req.body, id: oud.id, nummer: oud.nummer, projectId: oud.projectId });
 });
 
 // ---------- OpenStreetMap (Overpass) proxy ----------
