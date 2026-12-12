@@ -91,6 +91,8 @@ Werkwijze in de app:
 
 Voor tracéplannen is inloggen nodig. Bij het eerste gebruik maak je een beheerder aan; meer gebruikers en rollen (opsteller, reviewer, beheerder) beheer je onder Tracéplannen, "Gebruikers en prijzen". Daar staan ook de bedragen voor de prijsindicatie (per kilometer en per knelpunt, alleen zichtbaar voor beheerders). De beslistabel staat in de database met een versienummer; een beheerder maakt een nieuwe versie onder "Beslistabel". Een versie waarmee een plan is gemaakt wordt niet meer gewijzigd.
 
+Borden en afzetting vóór en na een werkvak volgen het wegverloop uit het NWB (`src/core/aanloop.ts`), bij losse verkeersplannen en bij tracéplannen. Eindigt de weg binnen de nadering op een kruising zonder doorgaande richting of loopt hij dood, dan stopt de afzetting daar en komen de borden bij de kruising te staan met de aantekening dat ze per tak geplaatst moeten worden. De app verdeelt ze niet zelf over de takken. Is het NWB niet bereikbaar, dan tekent de plaatsing in het verlengde van het werkvak, zoals voorheen. Controle op een echte plek: `npx tsx scripts/toon-aanloop.ts "216265,501370" 157`.
+
 Bekende beperkingen:
 
 - De beslistabel bevat alleen de regels die al in de app zaten (landelijke basis). Afwijkende eisen van een gemeente zijn niet verwerkt; regels met status "nog te verifiëren" zijn zichtbaar gemarkeerd.

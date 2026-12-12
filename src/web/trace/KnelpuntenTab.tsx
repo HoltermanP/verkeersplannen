@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  afstandTekst, autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, geldendType, KNELPUNT_SOORTEN, knelpuntSymbolen, kruisingenVan, omleidingSleutel, SYMBOOL_NAMEN, symboolOmschrijving, tekenbasis, typeCode,
+  aanloopMeldingen, afstandTekst, autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, geldendType, KNELPUNT_SOORTEN, knelpuntSymbolen, kruisingenVan, omleidingSleutel, SYMBOOL_NAMEN, symboolOmschrijving, tekenbasis, typeCode,
   type Knelpunt, type KnelpuntSoort, type KruisingMethode, type Maatregeltype, type Symbool, type SymboolType,
 } from '../../core';
 import { Kaart, type KaartHandle } from '../Kaart';
@@ -136,7 +136,7 @@ function Detail({ k, plan, zetPlan, terug, magAanpassen, inReview, volgende, kie
 
   async function bepaalOmleiding() {
     if (!w || !maatregel) return;
-    const basis = tekenbasis(w, trace.invoer, k.werkvak, maatregel, k.naam);
+    const basis = tekenbasis(w, trace.invoer, k.werkvak, maatregel, k.naam, k.aanloop);
     if (!basis) { setFout('De kenmerken van het wegvak ontbreken; de omleiding kan niet automatisch worden bepaald.'); return; }
     setFout('');
     try {
@@ -205,6 +205,7 @@ function Detail({ k, plan, zetPlan, terug, magAanpassen, inReview, volgende, kie
           <div className="kaartje">
             <p>{k.toelichting}</p>
             <p className="hint">Bron: {k.bron}. Werkvak {station(k.van)} - {station(k.tot)}.{k.methode && ` Methode: ${k.methode === 'open' ? 'open ontgraving' : 'boring'}.`}</p>
+            {aanloopMeldingen(k.werkvak, k.aanloop).map((m, i) => <div key={i} className="controle waarschuwing">{m}</div>)}
             {k.aangepast && <Melding soort="info">Aangepast door {k.aangepast.naam} op {tijdNL(k.aangepast.op)}: {k.aangepast.toelichting}</Melding>}
             {k.beoordeeld && <p className="vink">✓ beoordeeld door {k.beoordeeld.naam}</p>}
           </div>

@@ -1,3 +1,4 @@
+import { geleiding, type AanloopEinde } from './aanloop';
 import { Lijn, naarWGS } from './geo';
 import { snelheidsParameters } from './profiel/landelijk';
 import type { ProfielWaarden } from './profiel/resolve';
@@ -40,8 +41,14 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
     : wb / 2 + ruimte.parkeer.rest + (ruimte.fiets.voorziening === 'vrijliggend fietspad' ? ruimte.fiets.rest : 0) + (fase.positie === 'berm' ? ruimte.berm.rest : 0);
   const randOverzijde = randWerkzijde + rijbaan;
   const out: Symbool[] = [];
+  // Buiten het werkvak volgt de plaatsing het wegverloop (fase.aanloop) en houdt op waar de weg ophoudt.
+  const plek = geleiding(fase.werkvak, fase.aanloop);
+  const REEKS = new Set<SymboolType>(['baken', 'barrier', 'afzethek', 'schrikhek']);
+  const NOOT: Record<AanloopEinde, string> = { kruispunt: ' (weg eindigt hier op een kruising: per tak plaatsen)', doodlopend: ' (weg loopt hier dood: plaats beoordelen)', lengte: '', onbekend: '' };
   const zet = (type: SymboolType, s: number, o: number, extraProps: Partial<Symbool> = {}) => {
-    out.push({ id: nid(type), type, positie: naarWGS(lijn.offset(s, t * o)), rotatie: lijn.bearing(Math.min(Math.max(s, 0), L)), automatisch: true, ...extraProps, label: extraProps.label ?? symboolOmschrijving(type, extraProps.code) });
+    const p = plek(s, t * o);
+    if (p.voorbij && REEKS.has(type)) return; // geen afzetting voorbij het einde van de weg
+    out.push({ id: nid(type), type, positie: naarWGS(p.punt), rotatie: p.bearing, automatisch: true, ...extraProps, label: (extraProps.label ?? symboolOmschrijving(type, extraProps.code)) + (p.voorbij ? NOOT[p.voorbij] : '') });
   };
 
   // Naderingen: werkzijde-nadering rijdt in tekenrichting bij 'rechts', tegen tekenrichting bij 'links'.

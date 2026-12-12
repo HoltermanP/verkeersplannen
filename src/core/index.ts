@@ -31,3 +31,4 @@ export * from './trace/knelpunten';
 export * from './trace/fasering';
 export * from './trace/verwerk';
 export * from './trace/tekening';
+export * from './aanloop';

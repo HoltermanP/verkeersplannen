@@ -207,6 +207,8 @@ export interface Knelpunt {
   methode?: KruisingMethode;
   /** Detailtekening: lijn van het werkvak ter plaatse en geplaatste symbolen. */
   werkvak: LngLat[];
+  /** Wegverloop vóór en na het werkvak, zodat borden en afzetting de weg volgen. */
+  aanloop?: import('../aanloop').Aanloop;
   maatregel: Maatregeltype | null;
   symbolen: Symbool[];
   omleiding?: OmleidingAdvies;

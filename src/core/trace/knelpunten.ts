@@ -2,6 +2,7 @@
 // Zuivere functie van tracé + brondata + wegvakken. De maatregel op een knelpunt is maatwerk van de
 // verkeerskundige; de app stelt er zelf geen voor (behalve het type van het wegvak bij een afsluiting).
 
+import { Wegennet } from '../aanloop';
 import { Lijn, naarWGS, type XY } from '../geo';
 import type { LngLat } from '../types';
 import { BRON_NAAM, type Brondata, type NwbWegvak } from './brondata';
@@ -173,6 +174,8 @@ export function detecteerKnelpunten(
 
   // ---------- Opmaken ----------
   ruw.sort((a, b) => a.station - b.station);
+  // wegverloop bij elk knelpunt: alleen rijbanen, en alleen als het NWB er is
+  const net = data.nwb.length ? new Wegennet(data.nwb.filter(isAutoweg).map((w) => w.lijn)) : null;
   return ruw.map((r): Knelpunt => {
     const oud = vorige.find((v) => v.sleutel === r.sleutel);
     const sw = Math.max(0, Math.min(L - 0.01, r.station));
@@ -182,7 +185,8 @@ export function detecteerKnelpunten(
     return {
       id: oud?.id ?? nieuweId(), sleutel: r.sleutel, soort: r.soort, naam: r.naam, station: r.station, van, tot,
       positie: naarWGS(r.punt ?? lijn.punt(r.station)) as LngLat, wegvakId: w?.id ?? null, wegbeheerder: w?.kenmerken.wegbeheerder.waarde?.naam ?? 'onbekend',
-      toelichting: r.toelichting, bron: r.bron, kruising: r.kruising, methode: r.methode, werkvak: stuk.map(naarWGS),
+      toelichting: r.toelichting, bron: r.bron, kruising: r.kruising, methode: r.methode, werkvak: stuk.map(naarWGS) as LngLat[],
+      aanloop: net?.aanloop(stuk.map(naarWGS) as LngLat[], BRON_NAAM.nwb),
       maatregel: oud?.aangepast ? oud.maatregel : r.maatregel ?? null, symbolen: oud?.symbolen ?? [],
       omleiding: oud?.omleiding, omleidingLijn: oud?.omleidingLijn, aangepast: oud?.aangepast, beoordeeld: oud?.beoordeeld,
     };

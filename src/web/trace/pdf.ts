@@ -3,7 +3,7 @@
 
 import { jsPDF } from 'jspdf';
 import {
-  afstandTekst, DOELGROEP_NAAM, geldendType, lengteWGS, moetHandmatig, naarDXF, principetypes, tekenbasis, typeCode,
+  aanloopMeldingen, afstandTekst, DOELGROEP_NAAM, geldendType, lengteWGS, moetHandmatig, naarDXF, principetypes, tekenbasis, typeCode,
   type Knelpunt, type LngLat, type Symbool, type Wegvak,
 } from '../../core';
 import { A3, kaartOpname, legenda, noordpijl, opmerkingenBlok, RAND, ruimOp, schaalbalk, tabel, tekenhoofd, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
@@ -154,10 +154,10 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
     }
 
     // ---------- Principetekening per maatregeltype ----------
-    const types = principetypes(wegvakken, trace.invoer);
+    const types = principetypes(wegvakken, trace.invoer, trace.lijn);
     for (const [i, p] of types.entries()) {
       meld(`Principetekening ${i + 1} van ${types.length} (${p.sleutel})...`);
-      const basis = tekenbasis(p.wegvak, trace.invoer, p.werkvak, p.type, p.sleutel);
+      const basis = tekenbasis(p.wegvak, trace.invoer, p.werkvak, p.type, p.sleutel, p.aanloop);
       if (!basis) continue;
       doc.addPage('a3', 'landscape');
       const sym = basis.symbolen.filter((s) => !['WIU-OML', 'WIU-AFGESLOTEN'].includes(s.code ?? ''));
@@ -205,6 +205,7 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
         k.toelichting,
         ...(k.aangepast ? [`Tekening aangepast door ${k.aangepast.naam} op ${datumNL(k.aangepast.op)}: ${k.aangepast.toelichting}`] : ['Plaatsing automatisch bepaald op basis van het maatregeltype van het wegvak.']),
         ...(k.beoordeeld ? [`Beoordeeld door ${k.beoordeeld.naam} op ${datumNL(k.beoordeeld.op)}.`] : []),
+        ...(k.aangepast ? [] : aanloopMeldingen(k.werkvak, k.aanloop)),
         ...(k.omleidingLijn ? ['Omleiding: zie de volgende tekening.'] : []),
       ], RAND, A3.h - RAND - 42, A3.w - 2 * RAND - 198, A3.h - RAND);
       tekenhoofd(doc, kop(`Detail ${k.naam}`, { schaal: schaalTekst(mmPerMeter), fase: fase ? String(fase.nummer) : undefined, periode: fase ? `${datumNL(fase.van)} t/m ${datumNL(fase.tot)}` : undefined, wegbeheerder: k.wegbeheerder }));
