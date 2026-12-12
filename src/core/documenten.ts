@@ -1,7 +1,6 @@
 import { crowNummer, crowStatusTelling, CROW96B_EDITIE, snelheidsKlasse } from './crow96b';
-import { SNELHEIDSPARAMETERS_NOTITIE } from './profiel/landelijk';
 import { maatregel } from './maatregelen';
-import { PROFIEL_LABELS, waarden } from './profiel/resolve';
+import { waarden } from './profiel/resolve';
 import type { FaseUitwerking, PlanUitwerking } from './plan';
 import type { Fase, Klant, Project } from './types';
 import { afstandTekst, routeRegel } from './omleiding';
@@ -10,11 +9,29 @@ import { werktype } from './werktypes';
 import { WEGBEHEERDER_NAMEN } from './omgeving';
 
 const m = (x: number) => `${x.toFixed(2).replace('.', ',')} m`;
+const metPunt = (t: string) => { const x = t.trim(); return !x || /[.!?]$/.test(x) ? x : x + '.'; };
 const datumNL = (s: string) => (s ? new Date(s + 'T00:00:00Z').toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '-');
 
-export interface Sectie { kop: string; alineas: string[] }
+/** Korte datum voor tabellen en kaders: 1 mrt 2027. */
+export const datumKort = (s: string) => (/^\d{4}-\d{2}-\d{2}/.test(s) ? new Date(s.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('.', '') : s || '-');
+/** Periode zonder herhaling van het jaar: 1 t/m 5 maart 2027. */
+export function periodeTekst(start: string, eind: string): string {
+  if (!start || !eind) return '-';
+  if (start === eind) return datumNL(start);
+  const zonder = (d: string, opties: Intl.DateTimeFormatOptions) => new Date(d + 'T00:00:00Z').toLocaleDateString('nl-NL', { ...opties, timeZone: 'UTC' });
+  const van = start.slice(0, 7) === eind.slice(0, 7) ? zonder(start, { day: 'numeric' }) : start.slice(0, 4) === eind.slice(0, 4) ? zonder(start, { day: 'numeric', month: 'long' }) : datumNL(start);
+  return `${van} t/m ${datumNL(eind)}`;
+}
 
-/** Toelichting van 1 à 2 pagina's per fase. */
+/**
+ * Deel van de toelichting. Kerngegevens staan als label en waarde (feiten), afspraken als opsomming (punten);
+ * alleen wat uitleg nodig heeft staat in lopende tekst (alineas).
+ */
+export interface Sectie { kop: string; feiten?: [string, string][]; punten?: string[]; alineas: string[] }
+
+const WERKTIJD_KORT: Record<string, string> = { dag: 'overdag', nacht: 'avond en nacht', 'dag+nacht': 'overdag en in de nacht', weekend: 'in het weekend' };
+
+/** Toelichting per fase: kort, maar met alles wat wegbeheerders in de toelichting of aanvraag eisen (zie planeisen.ts). */
 export function toelichting(project: Project, plan: PlanUitwerking, fu: FaseUitwerking, klant: Klant | null = null): Sectie[] {
   const o = plan.omgeving;
   const r = fu.ruimte;
@@ -23,92 +40,121 @@ export function toelichting(project: Project, plan: PlanUitwerking, fu: FaseUitw
   const auto = maatregel(fu.keuze.auto)!;
   const fiets = maatregel(fu.keuze.fiets)!;
   const voet = maatregel(fu.keuze.voet)!;
+  const gekozen = fu.pakket.auto.find((k) => k.maatregel.id === fu.keuze.auto);
   const alternatieven = fu.pakket.auto.filter((k) => k.maatregel.id !== fu.keuze.auto && k.maatregel.id !== 'A0');
-  const afgeleid = Object.entries(plan.profiel).filter(([, v]) => v.status !== 'geverifieerd' && v.laag !== 'gebied');
+  const afgeleid = Object.values(plan.profiel).filter((v) => v.status !== 'geverifieerd' && v.laag !== 'gebied');
+  const rij = (label: string, waarde: string | false | undefined): [string, string][] => (waarde ? [[label, waarde]] : []);
+  const dichtbij = (l: { naam: string; afstand: number }[]) => l.slice(0, 3).map((h) => `${h.naam} (${Math.round(h.afstand)} m)`).join(', ') + (l.length > 3 ? ` en ${l.length - 3} meer` : '');
+  const metMaatregel = (x: { id: string; naam: string; beschrijving: string }) => (x.id.endsWith('0') ? x.naam : `${x.naam}. ${x.beschrijving}`);
   const s: Sectie[] = [];
+
   s.push({
     kop: 'Werk en locatie',
-    alineas: [
-      `${w.naam}: ${project.intake.omschrijving} Werkmethode: ${project.intake.werkmethode || '-'}.`,
-      `Locatie: ${o.straatnaam.waarde || project.intake.adres}${o.woonplaats.waarde ? ', ' + o.woonplaats.waarde : ''} (gemeente ${o.gemeente.waarde.naam || '-'}). Wegbeheerder: ${WEGBEHEERDER_NAMEN[o.wegbeheerder.waarde.soort] ?? 'onbekend'} ${o.wegbeheerder.waarde.naam}.`,
-      `Fase ${fu.fase.naam}: werkvak ${Math.round(fu.werkvakLengte)} m lang en ${m(fu.fase.werkvakBreedte)} breed in ${fu.fase.positie}, ${fu.fase.zijde} zijde. Periode ${datumNL(fu.planning.start)} t/m ${datumNL(fu.planning.eind)}, werktijden ${project.intake.werktijden}.`,
+    feiten: [
+      ['Werk', `${w.naam}${project.intake.omschrijving.trim() ? ': ' + metPunt(project.intake.omschrijving) : ''}`],
+      ...rij('Werkmethode', project.intake.werkmethode),
+      ['Locatie', `${o.straatnaam.waarde || project.intake.adres || '-'}${o.woonplaats.waarde ? ', ' + o.woonplaats.waarde : ''}${o.gemeente.waarde.naam ? ` (gemeente ${o.gemeente.waarde.naam})` : ''}`],
+      ['Wegbeheerder', `${WEGBEHEERDER_NAMEN[o.wegbeheerder.waarde.soort] ?? 'onbekend'} ${o.wegbeheerder.waarde.naam}`.trim()],
+      ['Werkvak', `${Math.round(fu.werkvakLengte)} m lang, ${m(fu.fase.werkvakBreedte)} breed, in ${fu.fase.positie} (zijde ${fu.fase.zijde})`],
+      ['Periode', `${periodeTekst(fu.planning.start, fu.planning.eind)}, ${fu.planning.kalenderdagen} ${fu.planning.kalenderdagen === 1 ? 'kalenderdag' : 'kalenderdagen'}, ${WERKTIJD_KORT[project.intake.werktijden] ?? project.intake.werktijden}`],
     ],
+    alineas: [],
   });
+
   s.push({
     kop: 'Wegsituatie',
-    alineas: [
-      `${o.binnenBebouwdeKom.waarde ? 'Binnen' : 'Buiten'} de bebouwde kom, ${o.wegcategorie.waarde}, maximumsnelheid ${o.maxSnelheid.waarde} km/u${o.maxSnelheid.bron === 'geschat' ? ' (geschat)' : ''}. Intensiteit ca. ${o.intensiteitMvtPerUur.waarde} mvt/u in het maatgevende uur${o.intensiteitMvtPerUur.bron === 'geschat' ? ' (kental)' : ''}.`,
-      `Profiel: rijbaan ${m(o.profiel.rijbaanBreedte.waarde)}, trottoir ${m(o.profiel.trottoirBreedte.waarde)}, fietsvoorziening ${o.profiel.fietsvoorziening.waarde}${o.profiel.fietspadBreedte.waarde ? ' ' + m(o.profiel.fietspadBreedte.waarde) : ''}, parkeerstrook ${m(o.profiel.parkeerstrookBreedte.waarde)}.`,
-      [
-        o.bushaltes.length ? `Bushaltes binnen 300 m: ${o.bushaltes.map((h) => `${h.naam} (${Math.round(h.afstand)} m)`).join(', ')}.` : 'Geen bushaltes binnen 300 m gevonden.',
-        o.scholen.length ? `Scholen/kinderopvang binnen 300 m: ${o.scholen.map((h) => `${h.naam} (${Math.round(h.afstand)} m)`).join(', ')}.` : '',
-        o.gevoeligeObjecten.length ? `Gevoelige objecten: ${o.gevoeligeObjecten.map((h) => `${h.naam} (${h.soort}, ${Math.round(h.afstand)} m)`).join(', ')}.` : '',
-      ].filter(Boolean).join(' '),
+    feiten: [
+      ['Weg', `${o.binnenBebouwdeKom.waarde ? 'Binnen' : 'Buiten'} de bebouwde kom, ${o.wegcategorie.waarde}, ${o.maxSnelheid.waarde} km/u${o.maxSnelheid.bron === 'geschat' ? ' (geschat)' : ''}`],
+      ['Intensiteit', `ca. ${o.intensiteitMvtPerUur.waarde} mvt/u in het maatgevende uur${o.intensiteitMvtPerUur.bron === 'geschat' ? ' (kental)' : ''}`],
+      ['Profiel', `rijbaan ${m(o.profiel.rijbaanBreedte.waarde)}, trottoir ${m(o.profiel.trottoirBreedte.waarde)}, fiets: ${o.profiel.fietsvoorziening.waarde}${o.profiel.fietspadBreedte.waarde ? ' ' + m(o.profiel.fietspadBreedte.waarde) : ''}, parkeerstrook ${m(o.profiel.parkeerstrookBreedte.waarde)}`],
+      ['Bushaltes', o.bushaltes.length ? dichtbij(o.bushaltes) : 'geen binnen 300 m'],
+      ...rij('Scholen en opvang', o.scholen.length > 0 && dichtbij(o.scholen)),
+      ...rij('Gevoelige objecten', o.gevoeligeObjecten.length > 0 && dichtbij(o.gevoeligeObjecten)),
     ],
+    alineas: [],
   });
-  s.push({
-    kop: 'Gekozen maatregel en onderbouwing',
-    alineas: [
-      `Autoverkeer: ${auto.naam}. ${auto.beschrijving}`,
-      `Fietsers: ${fiets.naam}. ${fiets.beschrijving}`,
-      `Voetgangers: ${voet.naam}. ${voet.beschrijving}`,
-      `Ruimte: inname rijbaan ${m(r.rijbaan.inname)} inclusief veiligheidsruimte ${m(r.veiligheidsruimte)}; resterende rijbaan ${m(r.restRijbaan)}. Resterend trottoir ${m(r.voet.rest)}, resterende fietsvoorziening ${m(r.fiets.rest)}.`,
-      ...fu.pakket.extra.map((e) => `Aanvullend: ${e.omschrijving}`),
-      `CROW-referentie: ${auto.crowReferentie}; ${crowNummer(auto.id)}.`,
-      (() => { const t = crowStatusTelling(); return t.teVerifieren + t.openbareBron > 0
-        ? `Maatvoering volgens de CROW 96b-regelset van de app; ${t.openbareBron} waarden komen uit openbare gemeentelijke handboeken die naar 96b verwijzen en ${t.teVerifieren} zijn nog plaatshouder. Geen van beide is getoetst aan ${CROW96B_EDITIE} zelf.`
-        : `Maatvoering getoetst aan ${CROW96B_EDITIE}.`; })(),
-    ],
-  });
-  if (fu.fase.omleiding.length >= 2) s.push({ kop: 'Omleiding', alineas: omleidingAlineas(fu.fase) });
+
+  const t = crowStatusTelling();
   const regelaars = fu.symbolen.filter((x) => x.type === 'verkeersregelaar').length;
-  if (regelaars) s[s.length - 1].alineas.push(`Verkeersregelaars: ${regelaars} post(en), aan weerszijden van het werkvak, om het verkeer per richting over de ene rijstrook te laten. Reden: de resterende rijbaan van ${m(r.restRijbaan)} is te smal voor tweerichtingsverkeer${fu.keuze.auto === 'A4' ? ' en het werk is te kort of te wisselend voor een verkeerslichtinstallatie' : ''}.`);
+  s.push({
+    kop: 'Maatregel en onderbouwing',
+    feiten: [
+      ['Autoverkeer', `${auto.naam}. ${auto.beschrijving}`],
+      ...rij('Onderbouwing', gekozen?.redenen.join(' ')),
+      ['Fietsers', metMaatregel(fiets)],
+      ['Voetgangers', metMaatregel(voet)],
+      ['Ruimte', `inname rijbaan ${m(r.rijbaan.inname)} inclusief veiligheidsruimte ${m(r.veiligheidsruimte)}; resterend: rijbaan ${m(r.restRijbaan)}, trottoir ${m(r.voet.rest)}, fietsvoorziening ${m(r.fiets.rest)}`],
+      ...rij('Aanvullend', fu.pakket.extra.map((e) => e.omschrijving).join('; ')),
+      ...rij('Verkeersregelaars', regelaars > 0 && `${regelaars} post(en) aan weerszijden van het werkvak. De resterende rijbaan van ${m(r.restRijbaan)} is te smal voor tweerichtingsverkeer${fu.keuze.auto === 'A4' ? ' en het werk is te kort of te wisselend voor verkeerslichten' : ''}`),
+      ['CROW 96b', `${auto.crowReferentie}; ${crowNummer(auto.id)}. ${t.teVerifieren + t.openbareBron > 0
+        ? `Maatvoering uit de regelset van de app: ${t.openbareBron} waarden uit openbare handboeken, ${t.teVerifieren} plaatshouders; niet getoetst aan ${CROW96B_EDITIE} zelf.`
+        : `Maatvoering getoetst aan ${CROW96B_EDITIE}.`}`],
+    ],
+    alineas: [],
+  });
+
+  if (fu.fase.omleiding.length >= 2) s.push({ kop: 'Omleiding', punten: omleidingAlineas(fu.fase), alineas: [] });
+
   s.push({
     kop: 'Afgewogen alternatieven',
-    alineas: alternatieven.length
-      ? alternatieven.map((k) => `${k.maatregel.naam}: ${k.haalbaar ? 'haalbaar' : 'niet haalbaar'}. ${k.redenen.join(' ')}${k.nadelen.length ? ' Nadelen: ' + k.nadelen.join(', ').toLowerCase() + '.' : ''}`)
-      : ['Geen alternatieven nodig; het werk heeft geen invloed op de rijbaan.'],
+    punten: alternatieven.map((k) => `${k.maatregel.naam}: ${k.haalbaar ? 'haalbaar' : 'niet haalbaar'}. ${k.redenen.join(' ')}${k.nadelen.length ? ' Nadelen: ' + k.nadelen.join(', ').toLowerCase() + '.' : ''}`),
+    alineas: alternatieven.length ? [] : ['Geen: het werk heeft geen invloed op de rijbaan.'],
   });
+
   const fouten = fu.controles.filter((c) => c.status === 'fout');
   const waarsch = fu.controles.filter((c) => c.status === 'waarschuwing');
   s.push({
     kop: 'Toets aan eisen',
-    alineas: [
-      `Hulpdiensten: vrije doorgang ${m(pw.hulpdienstVrijeBreedte)} breed en ${m(pw.hulpdienstVrijeHoogte)} hoog. Voetgangers minimaal ${m(pw.voetgangerMinBreedte)}. Aanvraagtermijn ${fu.planning.aanvraagtermijnDagen} dagen, vroegst mogelijke start ${datumNL(fu.planning.vroegsteStart)}.`,
-      fouten.length ? `Niet voldaan: ${fouten.map((f) => `${f.titel} (${f.toelichting})`).join('; ')}.` : 'Alle harde eisen zijn voldaan.',
-      waarsch.length ? `Aandachtspunten: ${waarsch.map((f) => `${f.titel}: ${f.toelichting}`).join(' ')}` : '',
-    ].filter(Boolean),
+    feiten: [
+      ['Hulpdiensten', `vrije doorgang ${m(pw.hulpdienstVrijeBreedte)} breed en ${m(pw.hulpdienstVrijeHoogte)} hoog`],
+      ['Voetgangers', `minimaal ${m(pw.voetgangerMinBreedte)}`],
+      ['Aanvraagtermijn', `${fu.planning.aanvraagtermijnDagen} dagen; vroegst mogelijke start ${datumNL(fu.planning.vroegsteStart)}`],
+      ['Uitkomst', fouten.length ? `afwijkingen: ${fouten.map((f) => f.titel.toLowerCase()).join(', ')}; ${waarsch.length} aandachtspunt(en). Zie de tabel` : waarsch.length ? `alle harde eisen voldaan, ${waarsch.length} aandachtspunt(en); zie de tabel` : 'alle eisen voldaan'],
+    ],
+    alineas: [],
   });
+
   const omleiding = ['A5', 'A6'].includes(fu.keuze.auto) || fu.keuze.fiets === 'F4';
+  const inritten = project.intake.bereikbaarheid.geblokkeerdeInritten;
   s.push({
     kop: 'Contact, communicatie en afstemming',
-    alineas: [
-      `Uitvoerder: ${klant?.bedrijf || '-'}, contactpersoon ${klant?.contactpersoon || '-'}, telefoon ${klant?.telefoon || '-'}, e-mail ${klant?.email || '-'}. Bij calamiteiten 24 uur per dag bereikbaar op ${klant?.calamiteitennummer || '[ontbreekt]'}. Opsteller van dit plan: ${project.opsteller || '-'}.`,
-      `Verkeersmaatregelen worden geplaatst door ${klant?.brl9101 ? `${klant.bedrijf} (BRL 9101-gecertificeerd)` : 'een BRL 9101-gecertificeerd bedrijf; naam bij de aanvraag opgeven'}.`,
-      'Bewoners en bedrijven aan en rond het werkvak krijgen vooraf een brief met begin en einde van het werk, de bereikbaarheid, de betrokken straten en de contactpersoon. Dit plan gaat uit van 2 weken vooraf; hanteert de wegbeheerder een andere termijn, dan geldt die.',
-      `Hulpdiensten${o.bushaltes.length || o.busroute.waarde ? ', de OV-vervoerder' : ''} en de afvalinzamelaar worden vóór de aanvraag geïnformeerd; hun akkoord wordt bij de aanvraag gevoegd waar de wegbeheerder dat eist.`,
-      omleiding ? 'De code van de omleidingsroute (letter of nummer) wordt met de wegbeheerder afgesproken en krijgt in Melvin dezelfde naam als op de borden.' : 'Er is geen omleiding nodig: het verkeer blijft langs het werkvak rijden.',
+    feiten: [
+      ['Uitvoerder', [klant?.bedrijf, klant?.contactpersoon, klant?.telefoon, klant?.email].filter(Boolean).join(', ') || '[ontbreekt]'],
+      ['Calamiteiten (24/7)', klant?.calamiteitennummer || '[ontbreekt]'],
+      ['Opsteller plan', project.opsteller || '[ontbreekt]'],
+      ['Plaatsing', klant?.brl9101 ? `${klant.bedrijf} (BRL 9101-gecertificeerd)` : 'BRL 9101-gecertificeerd bedrijf; naam bij de aanvraag opgeven'],
+      ['Bewoners en bedrijven', 'brief 2 weken vooraf (of de termijn van de wegbeheerder) met periode, bereikbaarheid, betrokken straten en contactpersoon'],
+      ['Hulpdiensten en derden', `hulpdiensten${o.bushaltes.length || o.busroute.waarde ? ', OV-vervoerder' : ''} en afvalinzamelaar worden vóór de aanvraag geïnformeerd; hun akkoord gaat mee met de aanvraag waar de wegbeheerder dat eist`],
+      ['Bereikbaarheid', `${o.adressenInWerkvak} adressen aan het werkvak; ${inritten ? `${inritten} in-/uitrit(ten) geblokkeerd, maximaal ${project.intake.bereikbaarheid.maxDuurBlokkadeUren} uur, met rijplaten of loopplanken` : 'geen in-/uitritten geblokkeerd'}`],
+      ['Omleiding', omleiding ? 'routecode (letter of nummer) afspreken met de wegbeheerder; in Melvin dezelfde naam als op de borden' : 'niet nodig: het verkeer blijft langs het werkvak rijden'],
     ],
+    alineas: [],
   });
+
   s.push({
     kop: 'Uitvoering, toezicht en wijzigingen',
-    alineas: [
-      'De goedgekeurde tekening en de toestemming van de wegbeheerder zijn (digitaal) op het werk aanwezig.',
-      'De maatregelen worden dagelijks gecontroleerd, ook buiten werktijd en in het weekend. Omgewaaid of verplaatst materiaal wordt direct hersteld, uiterlijk binnen twee uur na melding.',
-      'Bestaande borden en bewegwijzering die strijdig zijn met de tijdelijke maatregel worden afgedekt en na afloop weer zichtbaar gemaakt.',
-      'Wijzigingen in tekening, maatregel, fasering of periode worden eerst aan de wegbeheerder voorgelegd.',
+    punten: [
+      'Goedgekeurde tekening en toestemming van de wegbeheerder zijn (digitaal) op het werk aanwezig.',
+      'Dagelijkse controle van de maatregelen, ook buiten werktijd en in het weekend; herstel direct, uiterlijk binnen twee uur na melding.',
+      'Strijdige bestaande borden en bewegwijzering worden afgedekt en na afloop weer zichtbaar gemaakt.',
+      'Wijzigingen in tekening, maatregel, fasering of periode gaan eerst naar de wegbeheerder.',
     ],
+    alineas: [],
   });
+
   s.push({
     kop: 'Risico’s en aannames',
-    alineas: [
+    punten: [
       ...fu.pakket.aandachtspunten,
-      SNELHEIDSPARAMETERS_NOTITIE,
+      ...(t.teVerifieren > 0 ? ['Veiligheidsruimte, voorwaarschuwingsafstand en bakenafstanden met de status "nog te verifiëren" zijn plaatshouders en moeten aan CROW 96b worden getoetst.'] : []),
       afgeleid.length
-        ? `De volgende lokale regels zijn niet door de wegbeheerder bevestigd en zijn als aanname gehanteerd: ${afgeleid.slice(0, 12).map(([k, v]) => `${PROFIEL_LABELS[k as keyof typeof PROFIEL_LABELS]} (${v.laagNaam}, ${v.status})`).join('; ')}${afgeleid.length > 12 ? '; en meer' : ''}.`
+        ? `${afgeleid.length} lokale regel(s) zijn niet door de wegbeheerder bevestigd en als aanname gehanteerd; zie de tabel met gebruikte lokale regels.`
         : 'Alle gebruikte lokale regels zijn geverifieerd.',
     ],
+    alineas: [],
   });
+  // waarden beginnen met een hoofdletter, ook als ze met een maat of telwoord beginnen
+  for (const x of s) x.feiten = x.feiten?.map(([k, v]) => [k, v.charAt(0).toUpperCase() + v.slice(1)]);
   return s;
 }
 
@@ -148,7 +194,6 @@ export function stakeholders(plan: PlanUitwerking, fu: FaseUitwerking, klant: Kl
 const datumMetDag = (s: string, metJaar = true) => (s
   ? new Date(s + 'T00:00:00Z').toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long', ...(metJaar ? { year: 'numeric' } : {}), timeZone: 'UTC' })
   : '-');
-const metPunt = (t: string) => { const x = t.trim(); return !x || /[.!?]$/.test(x) ? x : x + '.'; };
 
 const WERKTIJD_TEKST: Record<string, string> = {
   dag: 'Op werkdagen, overdag',
@@ -321,18 +366,18 @@ export function aanvraaggegevens(project: Project, plan: PlanUitwerking, klant: 
 
 export function checklistUitvoering(fu: FaseUitwerking): string[] {
   return [
-    'Vóór plaatsen: goedgekeurde tekening, toestemming wegbeheerder en eventueel verkeersbesluit (digitaal) aanwezig op locatie.',
+    'Goedgekeurde tekening, toestemming wegbeheerder en eventueel verkeersbesluit (digitaal) op locatie.',
     'Bewoners, bedrijven en hulpdiensten geïnformeerd.',
-    'Plaatsen in volgorde van de rijrichting: eerst voorwaarschuwing, dan geleiding, dan afzetting werkvak.',
+    'Plaatsen in de rijrichting: voorwaarschuwing, geleiding, afzetting werkvak.',
     'Plaatsen en verwijderen alleen binnen de werkbare uren.',
     'Borden niet eerder plaatsen dan toegestaan; bestaande strijdige borden afdekken.',
-    ...fu.materiaal.map((r) => `Aanwezig: ${r.aantal} ${r.eenheid} ${r.omschrijving}${r.code ? ` (${r.code})` : ''}.`),
+    'Materiaal compleet en onbeschadigd aanwezig volgens de materiaallijst.',
     `Vrije doorgang gecontroleerd: rijbaan ${fu.ruimte.restRijbaan.toFixed(2).replace('.', ',')} m, trottoir ${fu.ruimte.voet.rest.toFixed(2).replace('.', ',')} m.`,
     'Bakens en kegels minimaal klasse III-reflectie; signaalkleding fluorescerend oranje-rood (klasse 2 of 3), verkeersregelaars in de wettelijke geel/oranje hes.',
     'Verlichting werkt bij duisternis (bakenlampen, flitslichten).',
-    'Dagelijkse schouw, ook buiten werktijd: materiaal op positie, niet omgewaaid, borden leesbaar; herstel binnen twee uur.',
+    'Dagelijkse schouw, ook buiten werktijd: materiaal op zijn plaats, borden leesbaar; herstel binnen twee uur.',
     'Wijziging nodig? Eerst voorleggen aan de wegbeheerder.',
-    'Na afloop: alles verwijderd uiterlijk de eerstvolgende werkdag; afgedekte borden weer zichtbaar.',
+    'Na afloop: alles verwijderd, uiterlijk de eerstvolgende werkdag; afgedekte borden weer zichtbaar.',
     `CROW-referentie maatregel: ${maatregel(fu.keuze.auto)?.crowReferentie}; ${crowNummer(fu.keuze.auto)}.`,
   ];
 }

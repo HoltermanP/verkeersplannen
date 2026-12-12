@@ -2,8 +2,8 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { Map as MLMap, LngLatBounds, type StyleSpecification } from 'maplibre-gl';
 import {
-  aanvraaggegevens, afstandTekst, bbox, BORDEN, OMLEIDING_BORDCODES, routeNummer, bewonersbriefInhoud, OMLEIDING_KLEUR, omleidingLijnen, routeRegel, checklistUitvoering, Lijn, maatregel, maatvoeringLangs, middenpunt, naarWGS, PROFIEL_LABELS, stakeholders, symboolOmschrijving,
-  tekeningOpmerkingen, toelichting, toetsPlaneisen, werktype, type FaseUitwerking, type Klant, type LngLat, type PlanUitwerking, type Project, type Symbool,
+  aanvraaggegevens, afstandTekst, bbox, datumKort, periodeTekst, BORDEN, OMLEIDING_BORDCODES, routeNummer, bewonersbriefInhoud, OMLEIDING_KLEUR, omleidingLijnen, routeRegel, checklistUitvoering, Lijn, maatregel, maatvoeringLangs, middenpunt, naarWGS, PROFIEL_LABELS, stakeholders, symboolOmschrijving,
+  tekeningOpmerkingen, toelichting, toetsPlaneisen, werktype, type FaseUitwerking, type Klant, type LngLat, type PlanUitwerking, type Project, type Sectie, type Symbool,
 } from '../core';
 import { ONDERGRONDEN, type Ondergrond } from './pdok';
 import { symboolPng } from './symboolgrafiek';
@@ -340,47 +340,150 @@ function versietabel(doc: jsPDF, versies: Project['versies'], x: number, w: numb
   });
 }
 
-export function tabel(doc: jsPDF, startY: number, kop: string[], rijen: (string | number)[][], opties: { x?: number; breedte?: number; fontSize?: number } = {}) {
+type Rgb = [number, number, number];
+/** Kleuren van de tekstdelen; het accent is dat van de bewonersbrief. */
+export const STIJL = {
+  inkt: [31, 35, 40] as Rgb, accent: [24, 62, 110] as Rgb, zacht: [100, 108, 120] as Rgb, lijn: [214, 219, 226] as Rgb, vlak: [245, 247, 250] as Rgb,
+  groen: [30, 127, 60] as Rgb, oranje: [182, 92, 0] as Rgb, rood: [192, 28, 40] as Rgb,
+};
+const STATUS: Record<string, { tekst: string; kleur: Rgb }> = {
+  ok: { tekst: 'Voldaan', kleur: STIJL.groen }, voldaan: { tekst: 'Voldaan', kleur: STIJL.groen },
+  waarschuwing: { tekst: 'Aandacht', kleur: STIJL.oranje }, handmatig: { tekst: 'Handmatig', kleur: STIJL.oranje },
+  fout: { tekst: 'Niet voldaan', kleur: STIJL.rood }, ontbreekt: { tekst: 'Ontbreekt', kleur: STIJL.rood },
+  info: { tekst: 'Info', kleur: STIJL.zacht }, 'n.v.t.': { tekst: 'N.v.t.', kleur: STIJL.zacht },
+};
+/** Leesbare status voor in een tabel; de kleur volgt in tabel() via statusKolom. */
+export const statusTekst = (s: string) => STATUS[s]?.tekst ?? s;
+const STATUS_KLEUR = new Map(Object.values(STATUS).map((x) => [x.tekst, x.kleur]));
+
+export interface TabelOpties {
+  x?: number; breedte?: number; fontSize?: number;
+  /** Kolom met een status (Voldaan, Aandacht, ...): krijgt de kleur van die status. */
+  statusKolom?: number;
+  /** Vaste kolombreedtes in mm; undefined = verdeel de rest. */
+  breedtes?: (number | undefined)[];
+  /** Bovenmarge op vervolgpagina's en wat daar eerst getekend moet worden (paginakop). */
+  boven?: number; opNieuwePagina?: () => void;
+}
+
+export function tabel(doc: jsPDF, startY: number, kop: string[], rijen: (string | number)[][], opties: TabelOpties = {}) {
+  const x = opties.x ?? 15;
   autoTable(doc, {
     startY, head: [kop], body: rijen.map((r) => r.map(String)),
-    margin: { left: opties.x ?? 15, right: opties.breedte ? doc.internal.pageSize.getWidth() - (opties.x ?? 15) - opties.breedte : 15 },
-    styles: { fontSize: opties.fontSize ?? 8, cellPadding: 1.2, overflow: 'linebreak' },
-    headStyles: { fillColor: [33, 37, 41] },
-    theme: 'grid',
+    margin: { left: x, right: opties.breedte ? doc.internal.pageSize.getWidth() - x - opties.breedte : x, top: opties.boven ?? 15, bottom: 16 },
+    theme: 'plain',
+    styles: { fontSize: opties.fontSize ?? 8, cellPadding: { top: 1.5, bottom: 1.5, left: 2, right: 2 }, overflow: 'linebreak', textColor: STIJL.inkt, lineColor: STIJL.lijn, lineWidth: { bottom: 0.15 } },
+    headStyles: { fillColor: STIJL.accent, textColor: 255, fontStyle: 'bold', lineWidth: 0 },
+    alternateRowStyles: { fillColor: STIJL.vlak },
+    columnStyles: Object.fromEntries((opties.breedtes ?? []).flatMap((b, i) => (b ? [[i, { cellWidth: b }]] : []))),
+    rowPageBreak: 'avoid',
+    didParseCell: (d) => {
+      if (d.section !== 'body' || d.column.index !== opties.statusKolom) return;
+      const kleur = STATUS_KLEUR.get(String(d.cell.raw));
+      if (kleur) { d.cell.styles.textColor = kleur; d.cell.styles.fontStyle = 'bold'; }
+    },
+    didDrawPage: (d) => { if (d.pageNumber > 1) opties.opNieuwePagina?.(); },
   });
   return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
 }
 
+/** Tekstpagina's op A4 staand: paginakop, kopjes, kerngegevens, opsommingen en tabellen in één opmaak. */
 export class TekstPagina {
-  y = 20;
+  static readonly L = 18;
+  static readonly B = 174;
+  private static readonly BOVEN = 33;
+  private static readonly ONDER = 278;
+  y = TekstPagina.BOVEN;
   constructor(public doc: jsPDF, public kop: string, public voet: string) {
     doc.addPage('a4', 'portrait');
     this.header();
   }
+  private font(stijl: 'normal' | 'bold', pt: number, kleur: Rgb = STIJL.inkt) {
+    this.doc.setFont('helvetica', stijl); this.doc.setFontSize(pt); this.doc.setTextColor(...kleur);
+  }
   private header() {
-    const d = this.doc;
-    d.setFont('helvetica', 'bold'); d.setFontSize(14); d.text(this.kop, 15, 18);
-    d.setFont('helvetica', 'normal'); d.setFontSize(7); d.setTextColor(120); d.text(this.voet, 15, 290); d.setTextColor(0);
-    this.y = 28;
+    const d = this.doc, { L, B } = TekstPagina;
+    d.setFillColor(...STIJL.accent); d.rect(L, 12, 12, 1.4, 'F');
+    this.font('bold', 15); d.text(this.kop, L, 21.5);
+    d.setDrawColor(...STIJL.lijn); d.setLineWidth(0.25); d.line(L, 25.5, L + B, 25.5); d.line(L, 284, L + B, 284);
+    this.font('normal', 7, STIJL.zacht); d.text(this.voet, L, 288.5);
+    this.font('normal', 9.5);
+    this.y = TekstPagina.BOVEN;
   }
   ruimte(h: number) {
-    if (this.y + h > 280) { this.doc.addPage('a4', 'portrait'); this.header(); }
+    if (this.y + h > TekstPagina.ONDER) { this.doc.addPage('a4', 'portrait'); this.header(); }
   }
   kopje(t: string) {
-    this.ruimte(12);
-    this.doc.setFont('helvetica', 'bold'); this.doc.setFontSize(11); this.doc.text(t, 15, this.y); this.doc.setFont('helvetica', 'normal');
-    this.y += 6;
+    this.ruimte(18);
+    if (this.y > TekstPagina.BOVEN) this.y += 3;
+    this.doc.setFillColor(...STIJL.accent); this.doc.rect(TekstPagina.L, this.y - 3.3, 1.3, 4.3, 'F');
+    this.font('bold', 10.5, STIJL.accent); this.doc.text(t, TekstPagina.L + 3.6, this.y);
+    this.y += 6.5;
   }
-  alinea(t: string, grootte = 9.5) {
-    this.doc.setFontSize(grootte);
-    const regels = this.doc.splitTextToSize(t, 180);
-    for (const r of regels) { this.ruimte(5); this.doc.text(r, 15, this.y); this.y += grootte * 0.45; }
-    this.y += 2;
+  /** Lopende tekst; x en breedte voor ingesprongen tekst. */
+  alinea(t: string, grootte = 9.5, x = TekstPagina.L, breedte = TekstPagina.B, kleur: Rgb = STIJL.inkt) {
+    this.font('normal', grootte, kleur);
+    const lh = grootte * 0.46;
+    for (const r of this.doc.splitTextToSize(t, breedte) as string[]) { this.ruimte(lh); this.font('normal', grootte, kleur); this.doc.text(r, x, this.y); this.y += lh; }
+    this.y += 1.8;
   }
-  tabel(kop: string[], rijen: (string | number)[][]) {
-    this.ruimte(20);
-    this.y = tabel(this.doc, this.y, kop, rijen) + 6;
+  /** Kerngegevens: label links in grijs, waarde rechts, met een dunne lijn tussen de regels. */
+  feiten(rijen: [string, string][], labelBreedte = 40) {
+    const d = this.doc, { L, B } = TekstPagina, lh = 4.3;
+    rijen.forEach(([label, waarde], i) => {
+      this.font('normal', 9.5);
+      const regels = d.splitTextToSize(waarde || '-', B - labelBreedte) as string[];
+      this.font('normal', 8.5, STIJL.zacht);
+      const labels = d.splitTextToSize(label, labelBreedte - 3) as string[];
+      const h = Math.max(regels.length, labels.length) * lh + 2.2;
+      const voor = this.y;
+      this.ruimte(h);
+      if (i > 0 && this.y >= voor) { d.setDrawColor(...STIJL.lijn); d.setLineWidth(0.12); d.line(L, this.y - 3.9, L + B, this.y - 3.9); }
+      this.font('normal', 8.5, STIJL.zacht); d.text(labels, L, this.y, { lineHeightFactor: lh / (8.5 * 0.3528) });
+      this.font('normal', 9.5); d.text(regels, L + labelBreedte, this.y, { lineHeightFactor: lh / (9.5 * 0.3528) });
+      this.y += h;
+    });
+    this.y += 1.5;
   }
+  /** Opsomming met hangende inspringing; met vinkje = aankruisvakje in plaats van een punt. */
+  punten(items: string[], opties: { vinkje?: boolean; grootte?: number } = {}) {
+    const d = this.doc, { L, B } = TekstPagina, pt = opties.grootte ?? 9.5, lh = pt * 0.46, in_ = opties.vinkje ? 6 : 4.2;
+    for (const item of items) {
+      this.font('normal', pt);
+      const regels = d.splitTextToSize(item, B - in_) as string[];
+      this.ruimte(Math.min(regels.length, 3) * lh);
+      if (opties.vinkje) { d.setDrawColor(...STIJL.zacht); d.setLineWidth(0.25); d.rect(L, this.y - 2.9, 3.1, 3.1, 'S'); }
+      else { d.setFillColor(...STIJL.accent); d.circle(L + 1, this.y - 1.2, 0.6, 'F'); }
+      for (const r of regels) { this.ruimte(lh); this.font('normal', pt); d.text(r, L + in_, this.y); this.y += lh; }
+      this.y += opties.vinkje ? 1.6 : 1.1;
+    }
+    this.y += 1.5;
+  }
+  /** Een deel van de toelichting: kopje, kerngegevens, opsomming en lopende tekst. */
+  sectie(s: Sectie) {
+    this.kopje(s.kop);
+    if (s.feiten?.length) this.feiten(s.feiten);
+    if (s.punten?.length) this.punten(s.punten);
+    s.alineas.forEach((a) => this.alinea(a));
+  }
+  tabel(kop: string[], rijen: (string | number)[][], opties: Pick<TabelOpties, 'statusKolom' | 'breedtes' | 'fontSize'> = {}) {
+    this.ruimte(24);
+    this.y = tabel(this.doc, this.y, kop, rijen, { ...opties, x: TekstPagina.L, breedte: TekstPagina.B, boven: TekstPagina.BOVEN, opNieuwePagina: () => this.header() }) + 6;
+    this.font('normal', 9.5);
+  }
+}
+
+/** Paginanummers op de tekstpagina's (A4 staand); de tekeningen hebben een bladnummer in het tekenhoofd. */
+export function nummerPaginas(doc: jsPDF) {
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i);
+    const { width, height } = doc.internal.pageSize;
+    if (width > height) continue;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...STIJL.zacht);
+    doc.text(`Pagina ${i} van ${n}`, TekstPagina.L + TekstPagina.B, 288.5, { align: 'right' });
+  }
+  doc.setTextColor(0);
 }
 
 export interface PdfOpties { ondergrond: Ondergrond; metBestaand: boolean }
@@ -391,7 +494,9 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
   const versie = project.versies.at(-1)?.nummer ?? 1;
   const datum = new Date().toLocaleDateString('nl-NL');
-  const voet = `${project.naam} | ${project.projectnummer || ''} | versie ${versie} | ${datum}`;
+  const voet = [project.naam, project.projectnummer, `versie ${versie}`, datum].filter(Boolean).join('  ·  ');
+  const vanTot = (a: string, b: string) => (a === b ? datumKort(a) : `${datumKort(a)} t/m ${datumKort(b)}`);
+  const periode = (f: FaseUitwerking) => vanTot(f.planning.start, f.planning.eind);
   const o = plan.omgeving;
   let nr = 1;
   const tnr = () => `${project.projectnummer || 'VP'}-T${String(nr++).padStart(2, '0')}`;
@@ -406,28 +511,48 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
   const tekstBreedte = A3.w - 2 * RAND - 198 - VERSIE_B - 4;
   try {
     // ---------- Voorblad ----------
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(26);
-    doc.text('Verkeersplan', RAND + 10, 40);
-    doc.setFontSize(16); doc.setFont('helvetica', 'normal');
-    doc.text(project.naam, RAND + 10, 52);
-    doc.setFontSize(11);
-    const regels = [
-      `Locatie: ${o.straatnaam.waarde || project.intake.adres}${o.woonplaats.waarde ? ', ' + o.woonplaats.waarde : ''}, gemeente ${o.gemeente.waarde.naam || '-'}`,
-      `Wegbeheerder: ${o.wegbeheerder.waarde.naam || '-'}`,
-      `Werk: ${werktype(project.intake.werktypeId).naam}`,
-      `Opdrachtgever: ${klant?.bedrijf ?? '-'}${klant?.contactpersoon ? ' (' + klant.contactpersoon + ')' : ''}`,
-      `24/7 calamiteitennummer: ${klant?.calamiteitennummer || '-'}`,
-      `Opsteller: ${project.opsteller || '-'}`,
-      `Datum: ${datum}, versie ${versie}`,
-    ];
-    regels.forEach((r, i) => doc.text(r, RAND + 10, 68 + i * 7));
-    tabel(doc, 125, ['Fase', 'Periode', 'Autoverkeer', 'Fietsers', 'Voetgangers', 'Controle'], plan.fasen.map((f) => [
-      f.fase.naam, `${f.planning.start} t/m ${f.planning.eind}`, maatregel(f.keuze.auto)?.naam ?? '', maatregel(f.keuze.fiets)?.naam ?? '', maatregel(f.keuze.voet)?.naam ?? '',
-      `${f.controles.filter((c) => c.status === 'fout').length} fout, ${f.controles.filter((c) => c.status === 'waarschuwing').length} aandacht`,
-    ]), { x: RAND + 10, breedte: 380, fontSize: 9 });
-    doc.setFontSize(9); doc.setTextColor(90);
-    doc.text(doc.splitTextToSize('Inhoud: bestaande situatie, maatregeltekening per fase op ronde schaal (borden vergroot naast de weg, met aanhaallijn naar de plaats), omleidingstekening (indien van toepassing), toelichting, toets aan eisen, planning, bereikbaarheid en communicatie, materiaal- en plaatsingslijst, controlechecklist en aanvraaggegevens. Ondergrond: PDOK (BGT/BRT/Luchtfoto), CC BY 4.0. Maatregelcodes A/F/V zijn codes van dit plan; het bijbehorende CROW 96b-maatregelnummer staat in de toelichting.', 380), RAND + 10, 250);
-    doc.setTextColor(0);
+    {
+      const x0 = 34, breedte = A3.w - x0 - 24;
+      doc.setFillColor(...STIJL.accent); doc.rect(0, 0, 14, A3.h, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...STIJL.accent);
+      doc.text('TIJDELIJKE VERKEERSMAATREGELEN', x0, 38);
+      doc.setFontSize(38); doc.setTextColor(...STIJL.inkt);
+      doc.text('Verkeersplan', x0, 56);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(18);
+      doc.text(doc.splitTextToSize(project.naam, breedte)[0], x0, 68);
+      doc.setFontSize(11); doc.setTextColor(...STIJL.zacht);
+      doc.text([locatie, o.gemeente.waarde.naam && `gemeente ${o.gemeente.waarde.naam}`].filter(Boolean).join(', '), x0, 76);
+      doc.setDrawColor(...STIJL.lijn); doc.setLineWidth(0.3); doc.line(x0, 84, x0 + breedte, 84);
+      // kerngegevens in vier kolommen
+      const start = plan.fasen.map((f) => f.planning.start).filter(Boolean).sort()[0] ?? '';
+      const eind = plan.fasen.map((f) => f.planning.eind).filter(Boolean).sort().at(-1) ?? '';
+      const kern: [string, string][] = [
+        ['Wegbeheerder', o.wegbeheerder.waarde.naam || '-'],
+        ['Werk', werktype(project.intake.werktypeId).naam],
+        ['Uitvoering', periodeTekst(start, eind)],
+        ['Projectnummer', project.projectnummer || '-'],
+        ['Opdrachtgever', `${klant?.bedrijf ?? '-'}${klant?.contactpersoon ? ', ' + klant.contactpersoon : ''}`],
+        ['Calamiteiten, 24 uur per dag', klant?.calamiteitennummer || '-'],
+        ['Opsteller', project.opsteller || '-'],
+        ['Datum en versie', `${datum}, versie ${versie}`],
+      ];
+      const kb = breedte / 4;
+      kern.forEach(([label, waarde], i) => {
+        const x = x0 + (i % 4) * kb, y = 96 + Math.floor(i / 4) * 22;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...STIJL.zacht); doc.text(label.toUpperCase(), x, y);
+        doc.setFontSize(11.5); doc.setTextColor(...STIJL.inkt); doc.text((doc.splitTextToSize(waarde, kb - 8) as string[]).slice(0, 2), x, y + 6.5);
+      });
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...STIJL.accent); doc.text('Fasen en maatregelen', x0, 146);
+      tabel(doc, 150, ['Fase', 'Periode', 'Autoverkeer', 'Fietsers', 'Voetgangers', 'Toets aan eisen'], plan.fasen.map((f) => {
+        const fout = f.controles.filter((c) => c.status === 'fout').length, aandacht = f.controles.filter((c) => c.status === 'waarschuwing').length;
+        return [f.fase.naam, periode(f), maatregel(f.keuze.auto)?.naam ?? '', maatregel(f.keuze.fiets)?.naam ?? '', maatregel(f.keuze.voet)?.naam ?? '',
+          fout ? `${fout} niet voldaan, ${aandacht} aandacht` : aandacht ? `Voldaan, ${aandacht} aandacht` : 'Voldaan'];
+      }), { x: x0, breedte, fontSize: 9.5, breedtes: [18, 62] });
+      doc.setDrawColor(...STIJL.lijn); doc.setLineWidth(0.3); doc.line(x0, 262, x0 + breedte, 262);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...STIJL.zacht);
+      doc.text(doc.splitTextToSize('Inhoud: tekeningen (bestaande situatie, maatregel per fase, omleiding waar van toepassing), toelichting met toets aan eisen, planning en afstemming, materiaallijst, controlechecklist en aanvraaggegevens. Ondergrond: PDOK (BGT, BRT, luchtfoto), CC BY 4.0. De codes A, F en V zijn codes van dit plan; het CROW 96b-nummer staat in de toelichting.', breedte - 12), x0, 268);
+      doc.setTextColor(0); doc.setDrawColor(0);
+    }
 
     const allePts = plan.fasen.flatMap((f) => [...f.fase.werkvak, ...f.symbolen.map((s) => s.positie)]);
     // ---------- Bestaande situatie ----------
@@ -468,7 +593,7 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       doc.setFontSize(7.5);
       const r = f.ruimte;
       const info = [
-        `Periode: ${f.planning.start} t/m ${f.planning.eind}`,
+        `Periode: ${periode(f)}`,
         `Auto: ${f.keuze.auto} ${maatregel(f.keuze.auto)?.naam}`,
         `Fiets: ${f.keuze.fiets} ${maatregel(f.keuze.fiets)?.naam}`,
         `Voet: ${f.keuze.voet} ${maatregel(f.keuze.voet)?.naam}`,
@@ -488,7 +613,7 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       dwarsprofielBlok(doc, f, lx, profielY, legendaBreedte - 2);
       // opmerkingen links onder de tekening, naast het tekenhoofd
       opmerkingenBlok(doc, tekeningOpmerkingen(plan, f), RAND, A3.h - RAND - 42, tekstBreedte, A3.h - RAND);
-      tekenhoofd(doc, { project, klant, titel: `Maatregeltekening fase ${f.fase.naam}`, nummer: tnr(), blad: blad(), schaal: schaalTekst(mmPerMeter, op), datum, versie, fase: f.fase.naam, periode: `${f.planning.start} t/m ${f.planning.eind}`, locatie, wegbeheerder });
+      tekenhoofd(doc, { project, klant, titel: `Maatregeltekening fase ${f.fase.naam}`, nummer: tnr(), blad: blad(), schaal: schaalTekst(mmPerMeter, op), datum, versie, fase: f.fase.naam, periode: periode(f), locatie, wegbeheerder });
     }
 
     // ---------- Omleidingstekeningen ----------
@@ -526,33 +651,35 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       doc.setLineWidth(0.2);
       const slot = `${adv?.vrachtApart ? 'Vrachtverkeer heeft een eigen route (zie toelichting). ' : ''}Routenummer ${routeNummer(f.fase)} op alle omleidingsborden (afstemmen met de wegbeheerder, zelfde naam in Melvin). Tekstbord waar het verkeer de afgesloten weg verlaat, routebord vóór elke afslag, herhaling na tussenliggende kruispunten in het werk bepalen. Strijdige bewegwijzering afdekken. ${adv ? `Route automatisch bepaald (${adv.bron}); beperkingen en andere werken op de route controleren.` : 'Vrije hoogte en breedte, gewichtsbeperkingen en andere werken op de route controleren.'}`;
       doc.text((doc.splitTextToSize(slot, tekstBreedte) as string[]).slice(0, Math.max(1, Math.floor((A3.h - RAND - 2 - ty) / 3.4))), RAND, ty + 1);
-      tekenhoofd(doc, { project, klant, titel: `Omleidingstekening fase ${f.fase.naam}`, nummer: tnr(), blad: blad(), schaal: schaalTekst(mmPerMeter, op), datum, versie, fase: f.fase.naam, periode: `${f.planning.start} t/m ${f.planning.eind}`, locatie, wegbeheerder });
+      tekenhoofd(doc, { project, klant, titel: `Omleidingstekening fase ${f.fase.naam}`, nummer: tnr(), blad: blad(), schaal: schaalTekst(mmPerMeter, op), datum, versie, fase: f.fase.naam, periode: periode(f), locatie, wegbeheerder });
     }
 
     // ---------- Tekstdelen ----------
     for (const f of plan.fasen) {
       const t = new TekstPagina(doc, `Toelichting fase ${f.fase.naam}`, voet);
-      for (const s of toelichting(project, plan, f, klant)) { t.kopje(s.kop); s.alineas.forEach((a) => t.alinea(a)); }
-      t.kopje('Toets aan eisen');
-      t.tabel(['Onderdeel', 'Status', 'Toelichting', 'Regel'], f.controles.map((c) => [c.titel, c.status.toUpperCase(), c.toelichting, c.regel ?? '']));
-      t.kopje('Toets aan indieningseisen van wegbeheerders');
-      t.alinea('Eisen aan tekening en toelichting uit openbare richtlijnen van gemeenten en provincies. "Handmatig" betekent dat de opsteller dit zelf moet nagaan; de eisen van de eigen wegbeheerder gaan voor.', 8.5);
-      t.tabel(['Onderdeel', 'Eis', 'Status', 'Toelichting'], toetsPlaneisen(project, klant, plan, f, { ondergrond: opties.ondergrond }).map((x) => [`${x.eis.onderdeel === 'tekening' ? 'Tekening' : 'Aanvraag'}: ${x.eis.titel}`, x.eis.eis, x.status.toUpperCase(), x.toelichting]));
-      t.kopje('Planning');
-      t.alinea(`Gewenste periode: ${f.planning.start} t/m ${f.planning.eind} (${f.planning.kalenderdagen} kalenderdagen). Vroegst mogelijke start na aanvraagtermijn: ${f.planning.vroegsteStart}. ${f.planning.werkbareUren}`);
-      if (f.planning.voorstellen.length) t.tabel(['Alternatieve start', 'Eind', 'Opmerkingen'], f.planning.voorstellen.map((v) => [v.start, v.eind, v.toelichting.join(' ') || 'Geen conflicten']));
-      t.kopje('Bereikbaarheid, communicatie en stakeholders');
-      t.alinea(`Adressen direct aan het werkvak: ${o.adressenInWerkvak}. Geblokkeerde in-/uitritten: ${project.intake.bereikbaarheid.geblokkeerdeInritten}${project.intake.bereikbaarheid.geblokkeerdeInritten ? ` (maximaal ${project.intake.bereikbaarheid.maxDuurBlokkadeUren} uur, met rijplaten of loopplanken)` : ''}.`);
-      t.tabel(['Partij', 'Waarom', 'Wanneer'], stakeholders(plan, f, klant).map((s) => [s.partij, s.reden, s.wanneer]));
+      for (const s of toelichting(project, plan, f, klant)) {
+        t.sectie(s);
+        if (s.kop === 'Toets aan eisen') {
+          t.tabel(['Onderdeel', 'Status', 'Toelichting', 'Regel'], f.controles.map((c) => [c.titel, statusTekst(c.status), c.toelichting, c.regel ?? '']), { statusKolom: 1, breedtes: [38, 22, undefined, 34] });
+          t.kopje('Planning');
+          t.feiten([['Werkbare uren', f.planning.werkbareUren]]);
+          if (f.planning.voorstellen.length) t.tabel(['Alternatieve start', 'Eind', 'Opmerkingen'], f.planning.voorstellen.map((v) => [datumKort(v.start), datumKort(v.eind), v.toelichting.join(' ') || 'Geen conflicten']), { breedtes: [30, 30] });
+        }
+        if (s.kop === 'Contact, communicatie en afstemming') t.tabel(['Partij', 'Waarom', 'Wanneer'], stakeholders(plan, f, klant).map((x) => [x.partij, x.reden, x.wanneer]), { breedtes: [58, undefined, 50] });
+      }
+      t.kopje('Indieningseisen van wegbeheerders');
+      t.alinea('Getoetst aan de eisen uit openbare richtlijnen van gemeenten en provincies. Handmatig = door de opsteller na te gaan. De eisen van de eigen wegbeheerder gaan voor.', 8.5, undefined, undefined, STIJL.zacht);
+      t.tabel(['Onderdeel', 'Eis', 'Status', 'Toelichting'], toetsPlaneisen(project, klant, plan, f, { ondergrond: opties.ondergrond }).map((x) => [x.eis.onderdeel === 'tekening' ? 'Tekening' : 'Aanvraag', x.eis.titel, statusTekst(x.status), x.toelichting]), { statusKolom: 2, breedtes: [20, 44, 22] });
       t.kopje('Materiaal- en plaatsingslijst');
-      t.tabel(['Aantal', 'Eenheid', 'Omschrijving', 'Code'], f.materiaal.map((m) => [m.aantal, m.eenheid, m.omschrijving, m.code ?? '']));
+      if (f.materiaal.length) t.tabel(['Aantal', 'Eenheid', 'Omschrijving', 'Code'], f.materiaal.map((m) => [m.aantal, m.eenheid, m.omschrijving, m.code ?? '']), { breedtes: [18, 22, undefined, 34] });
+      else t.alinea('Geen materiaal: er zijn nog geen borden of afzetmaterialen geplaatst.');
       t.kopje('Controlechecklist plaatsen en schouwen');
-      checklistUitvoering(f).forEach((c) => t.alinea('[ ] ' + c, 9));
+      t.punten(checklistUitvoering(f), { vinkje: true, grootte: 9 });
     }
     const t = new TekstPagina(doc, 'Aanvraaggegevens en gebruikte lokale regels', voet);
     const a = aanvraaggegevens(project, plan, klant);
     t.kopje('Aanvraag');
-    t.tabel(['Veld', 'Waarde'], [
+    t.feiten([
       ['Loket', `${a.loket.naam}${a.loket.url ? ' (' + a.loket.url + ')' : ''}`],
       ['Aanvrager', a.aanvrager ? `${a.aanvrager.bedrijf}, ${a.aanvrager.contactpersoon}, ${a.aanvrager.telefoon}` : '-'],
       ['24/7 calamiteitennummer', a.aanvrager?.calamiteitennummer24uur || '-'],
@@ -561,12 +688,13 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       ['Werk', `${a.werk.soort}: ${a.werk.omschrijving}`],
       ['KLIC-meldnummer', a.werk.klicMeldnummer || '-'],
       ['Instemmingsbesluit', a.werk.instemmingsbesluit || '-'],
-      ...a.fasen.map((f) => [`Fase ${f.naam}`, `${f.start} t/m ${f.eind}, ${f.hinderklasse}${f.verkeersbesluitNodig ? ', verkeersbesluit nodig' : ''}`]),
-    ]);
+      ...a.fasen.map((f) => [`Fase ${f.naam}`, `${vanTot(f.start, f.eind)}, ${f.hinderklasse}${f.verkeersbesluitNodig ? ', verkeersbesluit nodig' : ''}`]),
+    ].map(([k, v]) => [String(k), String(v)] as [string, string]), 46);
     t.kopje('Gebruikte lokale regels');
     t.tabel(['Regel', 'Waarde', 'Laag', 'Status', 'Bron'], Object.entries(plan.profiel).map(([k, v]) => [
       PROFIEL_LABELS[k as keyof typeof PROFIEL_LABELS], toonWaarde(v.waarde), v.laagNaam, v.status, v.bron?.titel ?? '',
-    ]));
+    ]), { breedtes: [48, 28, 26, 18] });
+    nummerPaginas(doc);
     return doc.output('blob');
   } finally {
     ruimOp();

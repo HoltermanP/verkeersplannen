@@ -6,7 +6,7 @@ import {
   aanloopMeldingen, afstandTekst, DOELGROEP_NAAM, geldendType, lengteWGS, moetHandmatig, naarDXF, principetypes, tekenbasis, typeCode,
   type Knelpunt, type LngLat, type Symbool, type Wegvak,
 } from '../../core';
-import { A3, kaartOpname, legenda, noordpijl, opmerkingenBlok, RAND, ruimOp, schaalbalk, tabel, tekenhoofd, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
+import { A3, kaartOpname, legenda, noordpijl, nummerPaginas, opmerkingenBlok, RAND, ruimOp, schaalbalk, tabel, tekenhoofd, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
 import type { Plan, tapi } from './api';
 import { faseKleur } from './FaseringTab';
 import { codeVan, datumNL, HANDMATIG_KLEUR, kleurVan, KNELPUNT_KLEUR, KNELPUNT_NAAM, naamMaatregel, station, typeKleuren } from './gemeen';
@@ -259,6 +259,7 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
       : 'Dit plan is niet vrijgegeven. Alle bladen dragen het watermerk CONCEPT.');
 
     if (vrij.watermerk) watermerk(doc, vrij.watermerk);
+    nummerPaginas(doc);
     return doc.output('blob');
   } finally {
     ruimOp();

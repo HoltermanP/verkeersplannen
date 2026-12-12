@@ -1,5 +1,6 @@
 import { routeNummer } from './bebording';
 import { CROW96B } from './crow96b';
+import { datumKort } from './documenten';
 import type { FaseUitwerking, PlanUitwerking } from './plan';
 import type { Klant, Project } from './types';
 
@@ -108,7 +109,7 @@ export function toetsPlaneisen(project: Project, klant: Klant | null, plan: Plan
       : profielGeschat.length ? t('handmatig', `Dwarsprofiel en maten staan op de tekening, maar zijn gebaseerd op geschatte breedtes (${profielGeschat.join(', ')}). Meet na of bevestig.`)
         : t('voldaan', 'Dwarsprofiel met maten, lengte van het werkvak en afstanden van de borden staan op de tekening.'),
     't-bebording': fu.symbolen.length ? t('voldaan', `${fu.symbolen.length} symbolen ingetekend; borden vergroot met aanhaallijn naar de plaats, code en aantal in de legenda.`) : t('ontbreekt', 'Er zijn geen borden of afzetmaterialen geplaatst.'),
-    't-fase': fu.planning.start && fu.planning.eind ? t('voldaan', `Eigen blad voor fase ${fu.fase.naam} met periode ${fu.planning.start} t/m ${fu.planning.eind}.`) : t('ontbreekt', 'De uitvoeringsperiode van de fase ontbreekt.'),
+    't-fase': fu.planning.start && fu.planning.eind ? t('voldaan', `Eigen blad voor fase ${fu.fase.naam} met periode ${datumKort(fu.planning.start)} t/m ${datumKort(fu.planning.eind)}.`) : t('ontbreekt', 'De uitvoeringsperiode van de fase ontbreekt.'),
     't-ondergrond': opties.ondergrond === 'luchtfoto' ? t('handmatig', 'Maatregeltekening op luchtfoto: Den Haag en ’s-Hertogenbosch weigeren dat. Kies BGT of kaart, tenzij deze wegbeheerder luchtfoto accepteert.')
       : t('voldaan', `Maatregeltekening op ${opties.ondergrond === 'bgt' || !opties.ondergrond ? 'BGT' : 'topografische kaart'}.`),
     't-werkvak': getekend ? t('voldaan', `Werkvak als rood vlak, ${Math.round(fu.werkvakLengte)} x ${fu.fase.werkvakBreedte} m; veiligheidsruimte ${fu.ruimte.veiligheidsruimte} m in dwarsprofiel en maatvoering.`) : t('ontbreekt', 'Werkvak is niet getekend.'),
@@ -129,12 +130,12 @@ export function toetsPlaneisen(project: Project, klant: Klant | null, plan: Plan
     't-afwijkingen': fouten.length ? t('handmatig', `${fouten.length} eis(en) waaraan niet is voldaan staan als afwijking op de tekening en in de toelichting. Motiveer ze of los ze op: ${fouten.map((f) => f.titel).join(', ')}.`) : t('voldaan', 'Geen afwijkingen van de gehanteerde eisen.'),
     't-afplakken': t('handmatig', 'De opmerking over afdekken van strijdige bebording staat op de tekening. Welke bestaande borden het zijn, moet je op locatie vaststellen en intekenen.'),
     't-routecode': omleidingNodig ? t('handmatig', `Routenummer ${routeNummer(fu.fase)} staat op de omleidingsborden en de omleidingstekening. Stem het af met de wegbeheerder (Limburg letters, Amersfoort nummers) en gebruik dezelfde naam in Melvin.`) : t('n.v.t.', 'Geen omleiding.'),
-    'a-termijn': fu.planning.start >= fu.planning.vroegsteStart ? t('voldaan', `Start ${fu.planning.start} ligt na de aanvraagtermijn van ${fu.planning.aanvraagtermijnDagen} dagen (vroegst ${fu.planning.vroegsteStart}).`) : t('ontbreekt', `Start ${fu.planning.start} ligt vóór de vroegst mogelijke start ${fu.planning.vroegsteStart} (aanvraagtermijn ${fu.planning.aanvraagtermijnDagen} dagen).`),
+    'a-termijn': fu.planning.start >= fu.planning.vroegsteStart ? t('voldaan', `Start ${datumKort(fu.planning.start)} ligt na de aanvraagtermijn van ${fu.planning.aanvraagtermijnDagen} dagen (vroegst ${datumKort(fu.planning.vroegsteStart)}).`) : t('ontbreekt', `Start ${datumKort(fu.planning.start)} ligt vóór de vroegst mogelijke start ${datumKort(fu.planning.vroegsteStart)} (aanvraagtermijn ${fu.planning.aanvraagtermijnDagen} dagen).`),
     'a-brl': !klant ? t('ontbreekt', 'Geen klant gekoppeld.') : klant.brl9101 ? t('voldaan', 'Uitvoerder heeft BRL 9101. Controleer of de wegbeheerder dit ook van aanvrager of tekenaar eist.') : t('handmatig', 'Uitvoerder heeft geen BRL 9101: vermeld het gecertificeerde bedrijf dat plaatst en, waar geëist, aanvraagt of tekent.'),
     'a-bewoners': t('handmatig', 'Bewonersbrief staat klaar in de uitvoer. Verstuur hem minimaal 2 weken vooraf (strengste gevonden eis) en voeg waar gevraagd een afschrift bij de aanvraag.'),
     'a-hulpdiensten-ov': t('handmatig', 'Partijen en termijnen staan in de toelichting. Leg het akkoord van hulpdiensten en vervoerder vast en voeg het bij.'),
     'a-247': klant?.calamiteitennummer ? t('voldaan', '24/7-nummer staat op voorblad, in toelichting en aanvraaggegevens.') : t('ontbreekt', '24/7-calamiteitennummer van de uitvoerder ontbreekt.'),
-    'a-periode': fu.planning.start && fu.planning.eind ? t('voldaan', `${fu.planning.start} t/m ${fu.planning.eind}, ${fu.planning.kalenderdagen} kalenderdagen.`) : t('ontbreekt', 'Periode ontbreekt.'),
+    'a-periode': fu.planning.start && fu.planning.eind ? t('voldaan', `${datumKort(fu.planning.start)} t/m ${datumKort(fu.planning.eind)}, ${fu.planning.kalenderdagen} kalenderdagen.`) : t('ontbreekt', 'Periode ontbreekt.'),
     'a-contact': (() => {
       const m = ontbrekend([['bedrijf', klant?.bedrijf], ['contactpersoon', klant?.contactpersoon], ['telefoon', klant?.telefoon], ['e-mail', klant?.email], ['opsteller', project.opsteller]]);
       return m.length ? t('ontbreekt', `Niet ingevuld: ${m.join(', ')}.`) : t('voldaan', 'Contactgegevens van uitvoerder en opsteller staan in de toelichting.');
