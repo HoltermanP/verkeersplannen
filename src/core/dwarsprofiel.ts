@@ -36,6 +36,8 @@ export interface Dwarsprofiel {
   parkeerBreedte?: number; // aan de werkzijde
   bermBreedte?: number; // aan de werkzijde
   rijbaanZijde?: 'links' | 'rechts'; // waar de rijbaan ligt t.o.v. de werkvaklijn (tekenrichting)
+  /** Ligging van het midden van de rijbaan t.o.v. de werkvaklijn in m (positief = links van de tekenrichting). */
+  rijbaanMidden?: number;
   werkInRijbaan: boolean;
   /** Gemiddeld over meerdere doorsneden */
   aantalDoorsneden: number;
@@ -105,7 +107,7 @@ export function analyseer(segs: Segment[]): Omit<Dwarsprofiel, 'aantalDoorsneden
     parkeer = breedteRond(segs, 'parkeervlak', rand, richting);
     berm = breedteRond(segs, 'berm', rand, richting);
   }
-  return { segmenten: segs, rijbaanBreedte: r, trottoirBreedte: trottoir, fietspadBreedte: fiets, parkeerBreedte: parkeer, bermBreedte: berm, rijbaanZijde, werkInRijbaan };
+  return { segmenten: segs, rijbaanBreedte: r, trottoirBreedte: trottoir, fietspadBreedte: fiets, parkeerBreedte: parkeer, bermBreedte: berm, rijbaanZijde, rijbaanMidden: Math.round((dichtst.van + dichtst.tot) * 50) / 100, werkInRijbaan };
 }
 
 /** Meet het profiel op enkele doorsneden langs het werkvak en neem de kleinste rijbaanbreedte (maatgevend). */
@@ -117,4 +119,23 @@ export function meetProfiel(werkvak: LngLat[], vlakken: Vlak[]): Dwarsprofiel | 
   if (!resultaten.length) return { segmenten: [], werkInRijbaan: false, aantalDoorsneden: 0 };
   const maatgevend = resultaten.reduce((a, b) => ((a.rijbaanBreedte ?? 99) <= (b.rijbaanBreedte ?? 99) ? a : b));
   return { ...maatgevend, aantalDoorsneden: resultaten.length };
+}
+
+/** Ligt het midden van de rijbaan dichter dan dit bij de werkvaklijn (m), dan is geen zijde aan te wijzen. */
+export const ZIJDE_MARGE = 0.5;
+
+/**
+ * Zijde van de weg waar het werk ligt (Fase.zijde), gemeten uit de BGT: het omgekeerde van de kant waar de rijbaan ligt.
+ * De afzetting komt aan de kant van de rijbaan. Null als er geen rijbaan is gevonden, de doorsneden elkaar tegenspreken
+ * of de lijn in het midden van de rijbaan ligt.
+ */
+export function gemetenWerkzijde(werkvak: LngLat[], vlakken: Vlak[]): 'links' | 'rechts' | null {
+  if (werkvak.length < 2 || !vlakken.length) return null;
+  const L = Lijn.vanWGS(werkvak).lengte;
+  const stations = L < 10 ? [L / 2] : [L * 0.2, L * 0.5, L * 0.8];
+  const middens = stations.map((s) => analyseer(doorsnede(werkvak, s, vlakken)).rijbaanMidden).filter((x): x is number => x !== undefined);
+  if (!middens.length) return null;
+  if (middens.every((x) => x > ZIJDE_MARGE)) return 'rechts';
+  if (middens.every((x) => x < -ZIJDE_MARGE)) return 'links';
+  return null;
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   berekenRuimte, binnenTijdvakken, eindNaWerkdagen, feestdagen, genereerMaatregelen, inTerugkerendInterval,
   legeIntake, legeOmgeving, losProfielOp, naarRD, naarWGS, pasen, schoolRegio, vulSchattingenAan, waarden,
-  werkPlanUit, Lijn, naarDXF, analyseer, bewonersbrief, bewonersbriefInhoud, type Omgeving, type Project, type Fase, type LngLat,
+  werkPlanUit, Lijn, naarDXF, analyseer, gemetenWerkzijde, bewonersbrief, bewonersbriefInhoud, type Omgeving, type Project, type Fase, type LngLat,
 } from '../src/core';
 
 const VANDAAG = '2026-12-11';
@@ -289,5 +289,19 @@ describe('indieningseisen verkeersplan', () => {
     expect(tekeningOpmerkingen(plan, plan.fasen[0]).join(' ')).toContain('afdekken');
     expect(maatvoeringLangs(plan, plan.fasen[0])[0]).toContain('Lengte werkvak');
     expect(toel(vol, plan, plan.fasen[0], klant).map((s) => s.kop)).toEqual(expect.arrayContaining(['Contact, communicatie en afstemming', 'Uitvoering, toezicht en wijzigingen']));
+  });
+});
+
+describe('zijde van het werk uit de BGT', () => {
+  // rijbaan van 6 m breed langs de x-as (y 0..6), werkvak 1 m uit de zuidrand
+  const rd = (x: number, y: number): LngLat => naarWGS([200000 + x, 500000 + y]);
+  const rijbaan = { strook: 'rijbaan' as const, functie: 'rijbaan lokale weg', geometrie: { type: 'Polygon' as const, coordinates: [[rd(-50, 0), rd(150, 0), rd(150, 6), rd(-50, 6), rd(-50, 0)]] } };
+  it('volgt de tekenrichting: de rijbaan links van de lijn is zijde rechts, andersom links', () => {
+    expect(gemetenWerkzijde([rd(0, 1), rd(100, 1)], [rijbaan])).toBe('rechts');
+    expect(gemetenWerkzijde([rd(100, 1), rd(0, 1)], [rijbaan])).toBe('links');
+  });
+  it('wijst geen zijde aan in het midden van de rijbaan of zonder rijbaan', () => {
+    expect(gemetenWerkzijde([rd(0, 3), rd(100, 3)], [rijbaan])).toBeNull();
+    expect(gemetenWerkzijde([rd(0, 60), rd(100, 60)], [rijbaan])).toBeNull();
   });
 });

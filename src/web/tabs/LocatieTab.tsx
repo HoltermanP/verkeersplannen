@@ -23,6 +23,7 @@ export function LocatieTab({ project, wijzig, plan, fase, setFase }: TabProps) {
   const [tekenen, setTekenen] = useState<TekenModus>(null);
   const [voortgang, setVoortgang] = useState<ScanVoortgang[]>([]);
   const [scannen, setScannen] = useState(false);
+  const [zijdeMelding, setZijdeMelding] = useState<string[]>([]);
   const f = project.fasen[fase];
   const zetFase = (v: Partial<Fase>) => wijzig((p) => ({ ...p, fasen: p.fasen.map((x, i) => (i === fase ? { ...x, ...v } : x)) }));
   const alleWerkvakken = project.fasen.flatMap((x) => x.werkvak);
@@ -33,8 +34,13 @@ export function LocatieTab({ project, wijzig, plan, fase, setFase }: TabProps) {
     if (!lijn.length) return;
     setScannen(true);
     setVoortgang([]);
-    const o = await omgevingsscan(lijn, project.omgeving, (v) => setVoortgang((x) => [...x.filter((y) => y.stap !== v.stap), v]));
-    wijzig((p) => ({ ...p, omgeving: o }));
+    const zijden = new Map<string, 'links' | 'rechts'>();
+    const o = await omgevingsscan(lijn, project.omgeving, (v) => setVoortgang((x) => [...x.filter((y) => y.stap !== v.stap), v]),
+      (f?.werkvak.length ? [f] : project.fasen).map((x) => ({ id: x.id, werkvak: x.werkvak })), (id, z) => zijden.set(id, z));
+    // 'midden' is een keuze van de tekenaar en blijft staan
+    const gewijzigd = project.fasen.filter((x) => x.zijde !== 'midden' && zijden.has(x.id) && zijden.get(x.id) !== x.zijde);
+    setZijdeMelding(gewijzigd.map((x) => `Fase ${x.naam}: zijde op ${zijden.get(x.id)} gezet, de rijbaan ligt volgens de BGT ${zijden.get(x.id) === 'rechts' ? 'links' : 'rechts'} van de getekende lijn. De afzetting staat nu aan de kant van de rijbaan.`));
+    wijzig((p) => ({ ...p, omgeving: o, fasen: p.fasen.map((x) => (x.zijde !== 'midden' && zijden.has(x.id) ? { ...x, zijde: zijden.get(x.id)! } : x)) }));
     setScannen(false);
   }
 
@@ -66,7 +72,7 @@ export function LocatieTab({ project, wijzig, plan, fase, setFase }: TabProps) {
               <button className="primair" onClick={() => setTekenen({ soort: 'lijn', doel: 'werkvak' })}>{f.werkvak.length ? 'Werkvak opnieuw tekenen' : 'Werkvak tekenen'}</button>
               {project.fasen.length > 1 && <button className="gevaar" onClick={() => { wijzig((p) => ({ ...p, fasen: p.fasen.filter((_, i) => i !== fase) })); setFase(0); }}>Fase verwijderen</button>}
             </div>
-            <p className="hint">Teken de hartlijn van het werkvak, in de rijrichting van het verkeer aan de werkzijde. Lengte: {Math.round(lengteWGS(f.werkvak))} m.</p>
+            <p className="hint">Teken de hartlijn van het werkvak. Zijde geldt in de tekenrichting: rechts = de rijbaan ligt links van de lijn. De omgevingsscan zet de zijde zelf aan de hand van de BGT. Lengte: {Math.round(lengteWGS(f.werkvak))} m.</p>
             <div className="raster">
               <Veld label="Naam fase"><input value={f.naam} onChange={(e) => zetFase({ naam: e.target.value })} /></Veld>
               <Veld label="Positie"><select value={f.positie} onChange={(e) => zetFase({ positie: e.target.value as Werkpositie })}>{['berm', 'trottoir', 'fietspad', 'parkeerstrook', 'rijbaan', 'kruispunt'].map((x) => <option key={x}>{x}</option>)}</select></Veld>
@@ -84,6 +90,7 @@ export function LocatieTab({ project, wijzig, plan, fase, setFase }: TabProps) {
           {!alleWerkvakken.length && <p className="hint">Teken eerst het werkvak.</p>}
           {project.omgeving?.gescandOp && <p className="hint">Laatst gescand: {new Date(project.omgeving.gescandOp).toLocaleString('nl-NL')}. Handmatig ingevulde waarden blijven bij opnieuw scannen staan.</p>}
           <ul className="voortgang">{voortgang.map((v) => <li key={v.stap} className={v.status}>{v.status === 'bezig' ? '...' : v.status === 'klaar' ? '✓' : '✗'} {v.stap}{v.detail ? `: ${v.detail}` : ''}</li>)}</ul>
+          {zijdeMelding.map((w, i) => <Melding key={`z${i}`} soort="info">{w}</Melding>)}
           {plan.omgeving.waarschuwingen.map((w, i) => <Melding key={i} soort="waarschuwing">{w}</Melding>)}
         </div>
         <div className="kaartje">

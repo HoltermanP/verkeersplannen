@@ -1,5 +1,5 @@
 import {
-  afstandTotLijn, bbox, bgtFunctieNaarStrook, categorieUitNWB, legeOmgeving, meetProfiel, middenpunt, normaliseerProvincie,
+  afstandTotLijn, bbox, bgtFunctieNaarStrook, categorieUitNWB, gemetenWerkzijde, legeOmgeving, meetProfiel, middenpunt, normaliseerProvincie,
   vulSchattingenAan, type Bronwaarde, type Geometrie, type LngLat, type Omgeving, type PuntObject, type Vlak, type Wegbeheerdersoort,
 } from '../core';
 import { api, type OsmElement } from './api';
@@ -18,7 +18,11 @@ function behoud<T>(oud: Bronwaarde<T> | undefined, nieuw: Bronwaarde<T>): Bronwa
  * Omgevingsscan: haalt alle automatisch beschikbare gegevens op rond het werkvak.
  * Elke stap mag mislukken; de scan gaat dan door en meldt het.
  */
-export async function omgevingsscan(werkvak: LngLat[], vorige: Omgeving | null, melding: (v: ScanVoortgang) => void): Promise<Omgeving> {
+export async function omgevingsscan(
+  werkvak: LngLat[], vorige: Omgeving | null, melding: (v: ScanVoortgang) => void,
+  /** Werkvakken waarvan de zijde uit de BGT wordt gemeten; de uitkomst komt per id terug via opZijde. */
+  fasen: { id: string; werkvak: LngLat[] }[] = [], opZijde: (id: string, zijde: 'links' | 'rechts') => void = () => {},
+): Promise<Omgeving> {
   const o: Omgeving = structuredClone(vorige ?? legeOmgeving());
   o.waarschuwingen = [];
   const midden = middenpunt(werkvak);
@@ -59,6 +63,11 @@ export async function omgevingsscan(werkvak: LngLat[], vorige: Omgeving | null, 
       ...owd.filter(actueel).map((x) => ({ strook: bgtFunctieNaarStrook(x.properties.functie, 'ondersteunendwegdeel'), functie: String(x.properties.functie), geometrie: x.geometry as unknown as Geometrie })),
     ];
     if (werkvak.length < 2) throw new Error('teken eerst het werkvak als lijn');
+    // de zijde hangt af van de tekenrichting: uit de BGT is te meten aan welke kant van de lijn de rijbaan ligt
+    for (const f of fasen) {
+      const z = gemetenWerkzijde(f.werkvak, vlakken);
+      if (z) opZijde(f.id, z);
+    }
     const dp = meetProfiel(werkvak, vlakken);
     if (!dp || !dp.rijbaanBreedte) throw new Error('geen rijbaan gevonden in de doorsnede');
     const p = o.profiel;
