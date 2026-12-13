@@ -43,12 +43,16 @@ export function AdresZoeker({ onKies, placeholder = 'Zoek adres, straat of postc
   const [res, setRes] = useState<LocatieResultaat[]>([]);
   const [fout, setFout] = useState('');
   const t = useRef<number>(0);
+  /** Na een keuze staat die naam in het veld; daarvoor niet opnieuw zoeken. */
+  const gekozen = useRef('');
   useEffect(() => {
     clearTimeout(t.current);
-    if (q.length < 2) { setRes([]); return; }
+    if (q.length < 2 || q === gekozen.current) { setRes([]); return; }
+    let actueel = true;
     t.current = window.setTimeout(() => {
-      zoekLocatie(q, filter).then((r) => { setRes(r); setFout(''); }).catch((e) => setFout(e.message));
+      zoekLocatie(q, filter).then((r) => { if (actueel) { setRes(r); setFout(''); } }).catch((e) => { if (actueel) setFout(e.message); });
     }, 250);
+    return () => { actueel = false; };
   }, [q, filter]);
   return (
     <div className="zoeker">
@@ -57,7 +61,7 @@ export function AdresZoeker({ onKies, placeholder = 'Zoek adres, straat of postc
       {res.length > 0 && (
         <ul className="zoeker-lijst">
           {res.map((r) => (
-            <li key={r.id} onClick={() => { onKies(r); setQ(r.weergavenaam); setRes([]); }}>
+            <li key={r.id} onClick={() => { onKies(r); gekozen.current = r.weergavenaam; setQ(r.weergavenaam); setRes([]); }}>
               {r.weergavenaam} <span className="hint">{r.type}</span>
             </li>
           ))}
