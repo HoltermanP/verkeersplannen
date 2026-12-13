@@ -7,12 +7,19 @@ import {
   type Knelpunt, type LngLat, type Symbool, type Wegvak,
 } from '../../core';
 import { A3, kaartOpname, legenda, noordpijl, nummerPaginas, opmerkingenBlok, RAND, ruimOp, schaalbalk, tabel, tekenhoofd, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
-import type { Plan, tapi } from './api';
+import type { Plan } from './api';
 import { faseKleur } from './FaseringTab';
 import { codeVan, datumNL, HANDMATIG_KLEUR, kleurVan, KNELPUNT_KLEUR, KNELPUNT_NAAM, naamMaatregel, station, typeKleuren } from './gemeen';
 import { maatregelVan, symbolenVan } from './KnelpuntenTab';
 
-export type VrijgaveInfo = Awaited<ReturnType<typeof tapi.vrijgave>>;
+/** Wat nog opgelost moet worden. Zolang dit niet leeg is, staat CONCEPT op de export: de app gokt niet. */
+export function openPunten(plan: Plan): string[] {
+  const handmatig = plan.wegvakken.filter(moetHandmatig).length;
+  return [
+    handmatig ? `${handmatig} wegvak(ken) zonder maatregel` : '',
+    plan.fasen.some((f) => f.conflicten.some((c) => c.ernst === 'blokkerend')) ? 'een blokkerend conflict in de fasering' : '',
+  ].filter(Boolean);
+}
 export interface TracePdfOpties {
   /** Alleen dit deelpakket (naam van de wegbeheerder); leeg = het hele tracé. */
   wegbeheerder?: string;
@@ -47,14 +54,15 @@ function watermerk(doc: jsPDF, tekst: string) {
   }
 }
 
-export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: TracePdfOpties = {}): Promise<Blob> {
+export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {}): Promise<Blob> {
   const plan = deelpakket(plan0, opties.wegbeheerder);
   const { trace, wegvakken, knelpunten, fasen } = plan;
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
   const meld = opties.voortgang ?? (() => {});
   const datum = new Date().toLocaleDateString('nl-NL');
   const kleuren = typeKleuren(plan0.wegvakken);
-  const statusTekst = vrij.vrijgegeven ? `Status: VRIJGEGEVEN, kenmerk ${vrij.kenmerk}` : 'Status: CONCEPT, niet vrijgegeven';
+  const open = openPunten(plan0);
+  const statusTekst = open.length ? 'Status: CONCEPT, nog open punten' : 'Status: ter beoordeling door de wegbeheerder';
   const lengte = wegvakken.reduce((s, w) => s + w.tot - w.van, 0);
   const gemeenten = [...new Set(wegvakken.map((w) => w.kenmerken.gemeente.waarde).filter(Boolean))].join(', ');
   const beheerders = wegbeheerdersVan(plan);
@@ -100,15 +108,14 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
     doc.setFontSize(16); doc.setFont('helvetica', 'normal');
     doc.text(trace.naam, RAND + 10, 52);
     doc.setFontSize(11);
-    const v = vrij.vrijgave;
     [
       `Projectnummer: ${trace.projectnummer}`,
       `Tracé: ${afstandTekst(lengte)}${opties.wegbeheerder ? ` van ${afstandTekst(plan0.trace.verwerking?.lengte ?? lengteWGS(trace.lijn))}` : ''}, sleuf ${trace.invoer.sleufBreedte} m breed, in ${gemeenten || '-'}`,
       `Wegbeheerder(s): ${beheerders.join(', ')}`,
       `Uitvoering: start ${datumNL(trace.invoer.startdatum)}, ${trace.invoer.dagproductie} m per werkdag, werkvak maximaal ${trace.invoer.maxWerkvakLengte} m${fasen.length ? `, gereed ${datumNL(fasen[fasen.length - 1].tot)}` : ''}`,
       `Opsteller: ${trace.opsteller.naam}`,
-      vrij.vrijgegeven && v ? `Vrijgegeven door ${v.naam} op ${new Date(v.op).toLocaleString('nl-NL')}, kenmerk ${v.kenmerk}` : 'Status: CONCEPT. Dit plan is niet vrijgegeven en mag niet worden gebruikt voor uitvoering of indiening.',
-      `Beslistabel versie ${vrij.beslistabelVersie ?? trace.beslistabelVersie ?? '-'}. Datum afdruk: ${datum}`,
+      open.length ? `Status: CONCEPT. Nog open: ${open.join(' en ')}.` : 'Status: ter beoordeling door de wegbeheerder.',
+      `Beslistabel versie ${trace.beslistabelVersie ?? '-'}. Datum afdruk: ${datum}`,
     ].forEach((r, i) => doc.text(r, RAND + 10, 68 + i * 7));
     const perBeheerder = beheerders.map((b) => {
       const d = deelpakket(plan, b);
@@ -177,7 +184,7 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
       opmerkingenBlok(doc, [
         `Voortschrijdend werkvak: het werkvak is maximaal ${trace.invoer.maxWerkvakLengte} m lang en schuift per werkdag ${trace.invoer.dagproductie} m op in de richting van het tracé. De afzetting en de bebording schuiven mee; de onderlinge afstanden op deze tekening blijven gelijk.`,
         'Dit is een principetekening: de plaatsing geldt voor alle wegvakken met dit maatregeltype en deze snelheid. Bij kruisingen, rotondes, bushaltes en andere knelpunten geldt de detailtekening.',
-        ...p.wegvakken.filter((w) => w.override).map((w) => `Wegvak ${w.volgorde}: type vastgesteld door reviewer ${w.override!.naam}. ${w.override!.toelichting}`),
+        ...p.wegvakken.filter((w) => w.override).map((w) => `Wegvak ${w.volgorde}: type met de hand gekozen door ${w.override!.naam}. ${w.override!.toelichting}`),
         ...(p.wegvakken.some((w) => w.classificatie.plaatshouders.length) ? ['Het maatregeltype leunt voor een deel op regels in de beslistabel die nog niet zijn geverifieerd; zie de verantwoording.'] : []),
       ], RAND, A3.h - RAND - 42, A3.w - 2 * RAND - 198, A3.h - RAND);
       tekenhoofd(doc, kop(`Principetekening ${p.sleutel}`, { schaal: schaalTekst(mmPerMeter), fase: 'voortschrijdend', wegbeheerder: [...new Set(p.wegvakken.map(beheerderVan))].join(', ') }));
@@ -204,7 +211,6 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
       opmerkingenBlok(doc, [
         k.toelichting,
         ...(k.aangepast ? [`Tekening aangepast door ${k.aangepast.naam} op ${datumNL(k.aangepast.op)}: ${k.aangepast.toelichting}`] : ['Plaatsing automatisch bepaald op basis van het maatregeltype van het wegvak.']),
-        ...(k.beoordeeld ? [`Beoordeeld door ${k.beoordeeld.naam} op ${datumNL(k.beoordeeld.op)}.`] : []),
         ...(k.aangepast ? [] : aanloopMeldingen(k.werkvak, k.aanloop)),
         ...(k.omleidingLijn ? ['Omleiding: zie de volgende tekening.'] : []),
       ], RAND, A3.h - RAND - 42, A3.w - 2 * RAND - 198, A3.h - RAND);
@@ -224,7 +230,7 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
 
     // ---------- Faseringstabel en verantwoording ----------
     meld('Tabellen...');
-    const voet = `${trace.naam} | ${trace.projectnummer} | ${vrij.vrijgegeven ? `vrijgegeven, ${vrij.kenmerk}` : 'CONCEPT'} | beslistabel v${trace.beslistabelVersie ?? '-'} | ${datum}`;
+    const voet = `${trace.naam} | ${trace.projectnummer} | ${open.length ? 'CONCEPT | ' : ''}beslistabel v${trace.beslistabelVersie ?? '-'} | ${datum}`;
     const t = new TekstPagina(doc, 'Faseringstabel', voet);
     t.alinea(`Start ${datumNL(trace.invoer.startdatum)}, dagproductie ${trace.invoer.dagproductie} m, werkvak maximaal ${trace.invoer.maxWerkvakLengte} m. Per wegkruising in open ontgraving ${trace.invoer.dagenPerKruising} werkdag(en) extra, per boring ${trace.invoer.dagenPerBoring}.`);
     t.tabel(['Fase', 'Week', 'Periode', 'Station', 'Werkdagen', 'Maatregeltypes', 'Wegbeheerder', 'Knelpunten'], fasen.map((f) => [
@@ -235,11 +241,11 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
     if (conflicten.length) { t.kopje('Conflicten en aandachtspunten'); t.tabel(['Fase', 'Ernst', 'Omschrijving'], conflicten); }
 
     const w2 = new TekstPagina(doc, 'Verantwoording per wegvak', voet);
-    w2.alinea(`De maatregeltypes volgen uit beslistabel versie ${trace.beslistabelVersie ?? '-'}. Een wegvak waarvoor geen regel past of waarvan een brongegeven ontbreekt, is door de reviewer handmatig beoordeeld; de toelichting staat erbij.`);
+    w2.alinea(`De maatregeltypes volgen uit beslistabel versie ${trace.beslistabelVersie ?? '-'}. Een wegvak waarvoor geen regel past of waarvan een brongegeven ontbreekt, krijgt met de hand een maatregel; de toelichting staat erbij.`);
     w2.tabel(['Nr', 'Station', 'Straat', 'Wegbeheerder', 'km/u', 'Kom', 'Type', 'Herkomst'], wegvakken.map((w) => [
       w.volgorde, `${station(w.van)} - ${station(w.tot)}`, w.kenmerken.straat.waarde ?? '-', beheerderVan(w), w.kenmerken.maxSnelheid.waarde ?? '?', w.kenmerken.binnenKom.waarde === null ? '?' : w.kenmerken.binnenKom.waarde ? 'binnen' : 'buiten',
       moetHandmatig(w) ? 'HANDMATIG' : typeCode(geldendType(w)!),
-      w.override ? `Reviewer ${w.override.naam}: ${w.override.toelichting}` : moetHandmatig(w) ? w.classificatie.handmatig.join(' ') : `Beslistabel (${w.classificatie.regels.join(', ')})${w.classificatie.plaatshouders.length ? ', deels nog te verifiëren regels' : ''}`,
+      w.override ? `Met de hand door ${w.override.naam}: ${w.override.toelichting}` : moetHandmatig(w) ? w.classificatie.handmatig.join(' ') : `Beslistabel (${w.classificatie.regels.join(', ')})${w.classificatie.plaatshouders.length ? ', deels nog te verifiëren regels' : ''}`,
     ]));
     const inritten = knelpunten.filter((k) => k.soort === 'inrit');
     if (inritten.length && !opties.metInritten) {
@@ -253,12 +259,7 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
       w2.kopje('Meldingen bij de brongegevens');
       for (const m of meldingen) w2.alinea(`${m.bron}: ${m.tekst}`, 8.5);
     }
-    w2.kopje('Review en vrijgave');
-    w2.alinea(vrij.vrijgegeven && v
-      ? `Vrijgegeven door ${v.naam} op ${new Date(v.op).toLocaleString('nl-NL')} met kenmerk ${v.kenmerk}, beslistabel versie ${vrij.beslistabelVersie}. ${v.toelichting ? 'Toelichting: ' + v.toelichting : ''} Beoordeeld: ${wegvakken.filter((w) => w.beoordeeld).length} van ${wegvakken.length} wegvakken en ${knelpunten.filter((k) => k.beoordeeld).length} van ${knelpunten.length} knelpunten.`
-      : 'Dit plan is niet vrijgegeven. Alle bladen dragen het watermerk CONCEPT.');
-
-    if (vrij.watermerk) watermerk(doc, vrij.watermerk);
+    if (open.length) watermerk(doc, 'CONCEPT');
     nummerPaginas(doc);
     return doc.output('blob');
   } finally {
@@ -267,14 +268,14 @@ export async function maakTraceplanPdf(plan0: Plan, vrij: VrijgaveInfo, opties: 
 }
 
 /** DXF in RD-coördinaten via de bestaande DXF-schrijver: de wegvakken als werkvak, de knelpunten met hun symbolen en omleiding. */
-export function maakTraceplanDxf(plan0: Plan, vrij: VrijgaveInfo, wegbeheerder?: string): string {
+export function maakTraceplanDxf(plan0: Plan, wegbeheerder?: string): string {
   const plan = deelpakket(plan0, wegbeheerder);
   const b = plan.trace.invoer.sleufBreedte;
-  const merk = vrij.vrijgegeven ? `vrijgegeven ${vrij.kenmerk}` : 'CONCEPT';
+  const merk = openPunten(plan0).length ? ' [CONCEPT]' : '';
   return naarDXF([
-    ...plan.wegvakken.map((w) => ({ fase: { werkvak: w.lijn, naam: `wegvak ${w.volgorde} ${codeVan(w)} [${merk}]`, werkvakBreedte: b, omleiding: [] }, symbolen: [] })),
+    ...plan.wegvakken.map((w) => ({ fase: { werkvak: w.lijn, naam: `wegvak ${w.volgorde} ${codeVan(w)}${merk}`, werkvakBreedte: b, omleiding: [] }, symbolen: [] })),
     ...plan.knelpunten.filter((k) => k.soort !== 'inrit' || k.symbolen.length).map((k) => ({
-      fase: { werkvak: k.werkvak, naam: `${k.naam} [${merk}]`, werkvakBreedte: b, omleiding: k.omleidingLijn ?? [], omleidingAdvies: k.omleiding },
+      fase: { werkvak: k.werkvak, naam: `${k.naam}${merk}`, werkvakBreedte: b, omleiding: k.omleidingLijn ?? [], omleidingAdvies: k.omleiding },
       symbolen: symbolenVan(k, plan0),
     })),
   ]);

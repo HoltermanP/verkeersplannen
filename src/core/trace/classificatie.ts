@@ -10,7 +10,7 @@ import { beslis, type Invoer } from './beslistabel';
 import type { RuwWegvak } from './segmentatie';
 import { geldendType, typeCode, type Beslisregel, type Classificatie, type Maatregeltype, type TraceInvoer, type Wegvak, type WegvakKenmerken } from './types';
 
-/** Landelijke basiswaarden van de app (gemeentelijke afwijkingen worden hier niet meegenomen; de reviewer toetst die). */
+/** Landelijke basiswaarden van de app (gemeentelijke afwijkingen worden hier niet meegenomen; controleer die zelf). */
 export const basisProfiel = (): ProfielWaarden => waarden(losProfielOp({ wegbeheerder: 'G' }));
 
 /** Omgeving in de vorm die de bestaande rekenkern verwacht, gevuld uit de kenmerken van het wegvak. */
@@ -142,7 +142,7 @@ export function groepen(wegvakken: Wegvak[]): Groep[] {
   return uit;
 }
 
-/** Maak wegvakken uit de segmentatie en classificeer ze. Bestaande overrides en beoordelingen blijven staan als het wegvak op dezelfde plek ligt. */
+/** Maak wegvakken uit de segmentatie en classificeer ze. Bestaande overrides blijven staan als het wegvak op dezelfde plek ligt. */
 export function maakWegvakken(ruw: RuwWegvak[], invoer: TraceInvoer, regels: Beslisregel[], vorige: Wegvak[] = [], nieuweId: () => string = () => crypto.randomUUID()): Wegvak[] {
   const wegvakken = ruw.map((r, i): Wegvak => {
     const oud = vorige.find((v) => Math.abs(v.van - r.van) < 1 && Math.abs(v.tot - r.tot) < 1);

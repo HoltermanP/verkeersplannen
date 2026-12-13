@@ -109,7 +109,7 @@ describe('knelpuntdetectie met vaste geometrie', () => {
     expect(knelpunten(trace, d, { afsluitingToegestaan: true }).kp.find((x) => x.soort === 'afsluiting')!.maatregel?.auto).toBe('A6');
   });
 
-  it('behoudt id en aanpassingen van de reviewer bij opnieuw verwerken', () => {
+  it('behoudt id en aanpassingen bij opnieuw verwerken', () => {
     const { d } = metZijstraat();
     const inv = standaardInvoer('2027-01-11');
     const eerst = knelpunten(lijnX(0, 1000, -5), d);

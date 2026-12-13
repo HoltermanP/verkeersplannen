@@ -9,7 +9,7 @@ import { hattemBrondata, hattemTrace, lijnX, rechteWeg, X0, Y0 } from './trace-h
 const invoer = (over: Partial<TraceInvoer> = {}): TraceInvoer => ({ ...standaardInvoer('2027-01-11'), ...over }); // maandag
 const tabel: BeslistabelVersie = { versie: 1, aangemaakt: '', door: '', omschrijving: '', vergrendeld: false, regels: standaardBeslistabel() };
 const kp = (over: Partial<Knelpunt>): Knelpunt => ({ id: 'k', sleutel: 's', soort: 'afsluiting', naam: 'Afsluiting', station: 0, van: 0, tot: 0, positie: [6, 52], wegvakId: null, wegbeheerder: 'x', toelichting: '', bron: '', werkvak: [], maatregel: null, symbolen: [], ...over });
-const trace = (lijn: [number, number][], inv: TraceInvoer, methodes = {}): Trace => ({ id: 't', naam: 'Test', projectnummer: 'TP', klantId: null, status: 'concept', aangemaakt: '', gewijzigd: '', opsteller: { id: 'u', naam: 'U' }, lijn: lijn.map(naarWGS), invoer: inv, methodes });
+const trace = (lijn: [number, number][], inv: TraceInvoer, methodes = {}): Trace => ({ id: 't', naam: 'Test', projectnummer: 'TP', klantId: null, aangemaakt: '', gewijzigd: '', opsteller: { id: 'u', naam: 'U' }, lijn: lijn.map(naarWGS), invoer: inv, methodes });
 
 describe('fasering', () => {
   it('rekent ISO-weken, ook rond de jaarwisseling', () => {

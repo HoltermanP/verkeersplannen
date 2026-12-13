@@ -9,8 +9,7 @@ import { symboolSvg } from '../symboolgrafiek';
 import { Melding, nieuweId } from '../ui';
 import type { TraceTabProps } from '../paginas/TracePagina';
 import { tapi, type Plan } from './api';
-import { KNELPUNT_KLEUR, KNELPUNT_NAAM, naamMaatregel, station, tijdNL, TypeKiezer, useReviewtijd } from './gemeen';
-import { useSessie } from './Sessie';
+import { KNELPUNT_KLEUR, KNELPUNT_NAAM, naamMaatregel, station, tijdNL, TypeKiezer } from './gemeen';
 
 const PALET: { type: SymboolType; code?: string }[] = [
   ...Object.keys(BORDEN).map((code) => ({ type: 'bord' as const, code })),
@@ -29,17 +28,14 @@ export function symbolenVan(k: Knelpunt, plan: Plan): Symbool[] {
   return m ? knelpuntSymbolen(k, plan.wegvakken.find((x) => x.id === k.wegvakId), plan.trace.invoer, m) : [];
 }
 
-export function KnelpuntenTab({ plan, zetPlan, wijzig, bewerkbaar }: TraceTabProps) {
+export function KnelpuntenTab({ plan, zetPlan, wijzig }: TraceTabProps) {
   const { trace, knelpunten } = plan;
-  const sessie = useSessie();
   const kaart = useRef<KaartHandle>(null);
   const [gekozen, setGekozen] = useState<string | null>(null);
   const [filter, setFilter] = useState<Set<KnelpuntSoort>>(new Set(KNELPUNT_SOORTEN.filter((s) => s !== 'inrit')));
   const [fout, setFout] = useState('');
   const [bezig, setBezig] = useState('');
-  const inReview = trace.status === 'in review' && sessie.heeft('reviewer');
   const k = knelpunten.find((x) => x.id === gekozen) ?? null;
-  useReviewtijd(trace.id, 'knelpunt', k?.id ?? null, inReview);
   useEffect(() => { if (trace.lijn.length >= 2) setTimeout(() => kaart.current?.zoomNaar(trace.lijn), 400); }, [trace.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const kruisingen = useMemo(() => kruisingenVan(knelpunten), [knelpunten]);
   const aantallen = useMemo(() => { const m = new Map<KnelpuntSoort, number>(); for (const x of knelpunten) m.set(x.soort, (m.get(x.soort) ?? 0) + 1); return m; }, [knelpunten]);
@@ -56,7 +52,7 @@ export function KnelpuntenTab({ plan, zetPlan, wijzig, bewerkbaar }: TraceTabPro
   }
   const kies = (id: string) => { setGekozen(id); };
 
-  if (k) return <Detail key={k.id} k={k} plan={plan} zetPlan={zetPlan} terug={() => setGekozen(null)} magAanpassen={(trace.status === 'concept' && bewerkbaar) || inReview} inReview={inReview} volgende={(() => { const i = zichtbaar.findIndex((x) => x.id === k.id); return zichtbaar[i + 1]?.id ?? null; })()} kies={kies} />;
+  if (k) return <Detail key={k.id} k={k} plan={plan} zetPlan={zetPlan} terug={() => setGekozen(null)} volgende={(() => { const i = zichtbaar.findIndex((x) => x.id === k.id); return zichtbaar[i + 1]?.id ?? null; })()} kies={kies} />;
 
   return (
     <div className="tab-inhoud twee-kolom kaart-links">
@@ -85,7 +81,7 @@ export function KnelpuntenTab({ plan, zetPlan, wijzig, bewerkbaar }: TraceTabPro
             {kruisingen.map((x) => (
               <tr key={x.sleutel}>
                 <td>{station(x.station)}</td><td>{x.naam}</td>
-                <td><select disabled={!bewerkbaar || !!bezig} value={x.methode} onChange={(e) => zetMethode(x.sleutel, e.target.value as KruisingMethode)}><option value="open">Open ontgraving</option><option value="boring">Boring</option></select></td>
+                <td><select disabled={!!bezig} value={x.methode} onChange={(e) => zetMethode(x.sleutel, e.target.value as KruisingMethode)}><option value="open">Open ontgraving</option><option value="boring">Boring</option></select></td>
               </tr>
             ))}
           </tbody></table>
@@ -93,26 +89,25 @@ export function KnelpuntenTab({ plan, zetPlan, wijzig, bewerkbaar }: TraceTabPro
         </div>
         <div className="scrol" style={{ maxHeight: 420 }}>
           <table className="lijst-tabel">
-            <thead><tr><th>Station</th><th>Knelpunt</th><th>Beheerder</th><th /></tr></thead>
+            <thead><tr><th>Station</th><th>Knelpunt</th><th>Beheerder</th></tr></thead>
             <tbody>
               {zichtbaar.map((x) => (
                 <tr key={x.id} className="klikbaar" onClick={() => kies(x.id)}>
                   <td>{station(x.station)}</td>
                   <td><span className="type-vlek" style={{ background: KNELPUNT_KLEUR[x.soort], borderRadius: 6 }} />{x.naam}{x.aangepast && ' *'}</td>
                   <td>{x.wegbeheerder}</td>
-                  <td>{x.beoordeeld && <span className="vink" title={`Beoordeeld door ${x.beoordeeld.naam}`}>✓</span>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="hint">{knelpunten.length} knelpunten{trace.status !== 'concept' ? `, ${knelpunten.filter((x) => x.beoordeeld).length} beoordeeld` : ''}. Klik op een knelpunt voor de detailtekening. * aangepast</p>
+        <p className="hint">{knelpunten.length} knelpunten. Klik op een knelpunt voor de detailtekening. * aangepast</p>
       </aside>
     </div>
   );
 }
 
-function Detail({ k, plan, zetPlan, terug, magAanpassen, inReview, volgende, kies }: { k: Knelpunt; plan: Plan; zetPlan: (p: Plan) => void; terug: () => void; magAanpassen: boolean; inReview: boolean; volgende: string | null; kies: (id: string) => void }) {
+function Detail({ k, plan, zetPlan, terug, volgende, kies }: { k: Knelpunt; plan: Plan; zetPlan: (p: Plan) => void; terug: () => void; volgende: string | null; kies: (id: string) => void }) {
   const { trace } = plan;
   const kaart = useRef<KaartHandle>(null);
   const w = plan.wegvakken.find((x) => x.id === k.wegvakId);
@@ -164,7 +159,7 @@ function Detail({ k, plan, zetPlan, terug, magAanpassen, inReview, volgende, kie
       <div className="tekening">
         <div className="palet">
           <h4>Symbolen</h4>
-          <fieldset disabled={!magAanpassen} style={{ border: 'none', padding: 0, margin: 0 }}>
+          <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
             <div className="palet-raster">
               {PALET.map((p) => (
                 <button key={p.type + (p.code ?? '')} title={symboolOmschrijving(p.type, p.code)} className={plaatsen?.type === p.type && plaatsen.code === p.code ? 'actief' : ''}
@@ -188,9 +183,9 @@ function Detail({ k, plan, zetPlan, terug, magAanpassen, inReview, volgende, kie
             omleidingen={routes.length ? routes.filter((r) => r.doelgroep !== 'vracht').map((r) => r.lijn) : k.omleidingLijn ? [k.omleidingLijn] : []}
             omleidingenVracht={routes.filter((r) => r.doelgroep === 'vracht').map((r) => r.lijn)}
             symbolen={symbolen}
-            symbolenBewerkbaar={magAanpassen}
+            symbolenBewerkbaar
             geselecteerd={sel}
-            plaatsen={magAanpassen ? plaatsen : null}
+            plaatsen={plaatsen}
             onPlaats={(pos) => {
               if (!plaatsen) return;
               const label = plaatsen.type === 'tekst' ? prompt('Tekst') ?? 'tekst' : symboolOmschrijving(plaatsen.type, plaatsen.code);
@@ -207,19 +202,18 @@ function Detail({ k, plan, zetPlan, terug, magAanpassen, inReview, volgende, kie
             <p className="hint">Bron: {k.bron}. Werkvak {station(k.van)} - {station(k.tot)}.{k.methode && ` Methode: ${k.methode === 'open' ? 'open ontgraving' : 'boring'}.`}</p>
             {aanloopMeldingen(k.werkvak, k.aanloop).map((m, i) => <div key={i} className="controle waarschuwing">{m}</div>)}
             {k.aangepast && <Melding soort="info">Aangepast door {k.aangepast.naam} op {tijdNL(k.aangepast.op)}: {k.aangepast.toelichting}</Melding>}
-            {k.beoordeeld && <p className="vink">✓ beoordeeld door {k.beoordeeld.naam}</p>}
           </div>
           <div className="kaartje">
             <h4>Maatregel ter plaatse</h4>
             {maatregel
-              ? <><p><b>{typeCode(maatregel)}</b>: {naamMaatregel(maatregel.auto)}</p><TypeKiezer waarde={maatregel} onChange={zetMaatregel} disabled={!magAanpassen} /></>
-              : <><p className="handmatig">Het wegvak staat op handmatig beoordelen; er is nog geen maatregel.</p>{magAanpassen && <button onClick={() => zetMaatregel({ auto: 'A0', fiets: 'F0', voet: 'V0' })}>Maatregel kiezen</button>}</>}
+              ? <><p><b>{typeCode(maatregel)}</b>: {naamMaatregel(maatregel.auto)}</p><TypeKiezer waarde={maatregel} onChange={zetMaatregel} /></>
+              : <><p className="handmatig">Het wegvak staat op handmatig beoordelen; er is nog geen maatregel.</p><button onClick={() => zetMaatregel({ auto: 'A0', fiets: 'F0', voet: 'V0' })}>Maatregel kiezen</button></>}
           </div>
           {gekozenSymbool && (
             <div className="kaartje">
               <h4>Geselecteerd</h4>
               <p>{gekozenSymbool.label ?? symboolOmschrijving(gekozenSymbool.type, gekozenSymbool.code)}</p>
-              {magAanpassen && <button className="gevaar" onClick={() => { pas(symbolen.filter((s) => s.id !== gekozenSymbool.id)); setSel(null); }}>Verwijderen</button>}
+              <button className="gevaar" onClick={() => { pas(symbolen.filter((s) => s.id !== gekozenSymbool.id)); setSel(null); }}>Verwijderen</button>
             </div>
           )}
           {(omlNodig || k.omleiding || k.omleidingLijn) && (
@@ -234,13 +228,13 @@ function Detail({ k, plan, zetPlan, terug, magAanpassen, inReview, volgende, kie
                 </div>
               ))}
               {k.omleiding?.waarschuwingen.map((x, i) => <div key={i} className="controle waarschuwing">{x}</div>)}
-              {magAanpassen && <div className="rij">
+              <div className="rij">
                 <button disabled={!!oml || gewijzigd} title={gewijzigd ? 'Leg eerst de aanpassing vast' : ''} onClick={bepaalOmleiding}>{k.omleiding ? 'Opnieuw berekenen' : 'Automatisch bepalen'}</button>
                 {k.omleidingLijn && <button onClick={() => doe(() => tapi.zetOmleiding(trace.id, k.id, { advies: null, lijn: [] }))}>Verwijderen</button>}
-              </div>}
+              </div>
             </div>
           )}
-          {magAanpassen && gewijzigd && (
+          {gewijzigd && (
             <div className="kaartje">
               <h4>Aanpassing vastleggen</h4>
               <textarea className="toelichting" placeholder="Toelichting (verplicht): wat is aangepast en waarom?" value={toelichting} onChange={(e) => setToelichting(e.target.value)} />
@@ -249,9 +243,6 @@ function Detail({ k, plan, zetPlan, terug, magAanpassen, inReview, volgende, kie
                 <button onClick={() => { setSymbolen(symbolenVan(k, plan)); setMaatregel(maatregelVan(k, plan)); setGewijzigd(false); }}>Ongedaan maken</button>
               </div>
             </div>
-          )}
-          {inReview && !gewijzigd && !k.beoordeeld && (
-            <button className="primair" onClick={() => doe(() => tapi.beoordeelKnelpunt(trace.id, k.id), () => (volgende ? kies(volgende) : terug()))}>Akkoord met deze tekening{volgende ? ' en volgende' : ''}</button>
           )}
         </div>
       </div>

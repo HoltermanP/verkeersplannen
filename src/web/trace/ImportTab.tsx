@@ -4,7 +4,7 @@ import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
 import { AdresZoeker, Getal, Melding, Veld } from '../ui';
 import type { TraceTabProps } from '../paginas/TracePagina';
 
-export function ImportTab({ plan, wijzig, bewerkbaar }: TraceTabProps) {
+export function ImportTab({ plan, wijzig }: TraceTabProps) {
   const { trace } = plan;
   const kaart = useRef<KaartHandle>(null);
   const [tekenen, setTekenen] = useState<TekenModus>(null);
@@ -52,25 +52,22 @@ export function ImportTab({ plan, wijzig, bewerkbaar }: TraceTabProps) {
       </section>
       <aside>
         {fout && <Melding soort="fout">{fout}</Melding>}
-        {!bewerkbaar && <Melding soort="info">Het plan heeft status "{trace.status}"; tracé en projectgegevens zijn vergrendeld.</Melding>}
         <div className="kaartje">
           <h3>Tracé</h3>
           {lengte > 0
             ? <p><b>{(lengte / 1000).toLocaleString('nl-NL', { maximumFractionDigits: 2 })} km</b>, {trace.lijn.length} punten{trace.bron ? `, uit ${trace.bron.bestand} (${trace.bron.formaat.toUpperCase()})` : ', getekend op de kaart'}.</p>
             : <p className="hint">Nog geen tracé. Upload een bestand of teken de hartlijn van de sleuf op de kaart.</p>}
           {trace.bron?.meldingen.map((m, i) => <Melding key={i} soort="info">{m}</Melding>)}
-          {bewerkbaar && (
-            <div className="rij">
+          <div className="rij">
               <label className="knop primair" style={{ cursor: 'pointer' }}>
                 Bestand uploaden
                 <input type="file" accept=".geojson,.json,.kml,.dxf" style={{ display: 'none' }} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
               </label>
               <button onClick={() => setTekenen({ soort: 'lijn', doel: 'trace' })}>{lengte ? 'Opnieuw tekenen' : 'Tekenen op de kaart'}</button>
             </div>
-          )}
           <p className="hint">GeoJSON, KML of DXF (ASCII), in RD New of WGS84. De lijn is de hartlijn van de sleuf, in de richting waarin het werk voortschrijdt.</p>
         </div>
-        <fieldset className="kaartje" disabled={!bewerkbaar} style={{ border: 'none' }}>
+        <fieldset className="kaartje" style={{ border: 'none' }}>
           <h3>Projectgegevens</h3>
           <div className="raster">
             <Veld label="Sleufbreedte (m)"><Getal waarde={invoer.sleufBreedte} onChange={(n) => zet({ sleufBreedte: n })} min={0.1} /></Veld>

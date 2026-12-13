@@ -180,7 +180,7 @@ export interface RuwWegvak {
   kenmerken: WegvakKenmerken;
   /** Redenen uit de data om dit wegvak handmatig te beoordelen. */
   handmatig: string[];
-  /** Opmerkingen voor de reviewer die geen handmatige beoordeling afdwingen. */
+  /** Opmerkingen die geen handmatige beoordeling afdwingen. */
   opmerkingen: string[];
 }
 

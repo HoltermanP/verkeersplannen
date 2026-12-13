@@ -1,20 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { VELD_LABEL, type BeslistabelVersie, type Beslisregel, type Prijsinstelling, type Rol } from '../../core';
+import { VELD_LABEL, type BeslistabelVersie, type Beslisregel, type Prijsinstelling } from '../../core';
 import { Getal, Melding, Veld } from '../ui';
-import { tapi, type GebruikerRij } from '../trace/api';
+import { tapi } from '../trace/api';
 import { naamMaatregel, tijdNL } from '../trace/gemeen';
-import { GebruikerBalk, MetLogin, useSessie } from '../trace/Sessie';
 import '../trace/trace.css';
 
-const ROLLEN: Rol[] = ['opsteller', 'reviewer', 'beheerder'];
-
 function Kop({ titel }: { titel: string }) {
-  return <div className="rij tussen project-kop"><div><h1 style={{ margin: 0 }}>{titel}</h1><div className="hint"><Link to="/traces">← Tracéplannen</Link></div></div><GebruikerBalk /></div>;
+  return <div className="rij tussen project-kop"><div><h1 style={{ margin: 0 }}>{titel}</h1><div className="hint"><Link to="/traces">← Tracéplannen</Link></div></div></div>;
 }
 
 function Beslistabel() {
-  const sessie = useSessie();
   const [versies, setVersies] = useState<BeslistabelVersie[]>([]);
   const [gekozen, setGekozen] = useState(0);
   const [regels, setRegels] = useState<Beslisregel[] | null>(null); // bewerking voor een nieuwe versie
@@ -40,7 +36,7 @@ function Beslistabel() {
           <span className="hint">Aangemaakt op {tijdNL(v.aangemaakt)} door {v.door}. {v.vergrendeld ? 'Met deze versie is een plan gemaakt; hij wordt niet meer gewijzigd.' : 'Nog niet gebruikt.'}</span>
         </div>
         <p className="hint">Per modaliteit worden de regels van boven naar beneden doorlopen; de eerste regel waarvan alle voorwaarden kloppen bepaalt de maatregel. Past er geen regel, of ontbreekt een gegeven dat een regel nodig heeft, dan gaat het wegvak naar "handmatig beoordelen". Nieuwe plannen gebruiken de hoogste versie.</p>
-        {sessie.heeft('beheerder') && !regels && <button onClick={() => setRegels(structuredClone(v.regels))}>Nieuwe versie maken op basis van v{v.versie}</button>}
+        {!regels && <button onClick={() => setRegels(structuredClone(v.regels))}>Nieuwe versie maken op basis van v{v.versie}</button>}
         {regels && (
           <div className="rij">
             <input style={{ flex: 1 }} placeholder="Omschrijving van de wijziging (verplicht)" value={omschrijving} onChange={(e) => setOmschrijving(e.target.value)} />
@@ -83,44 +79,25 @@ function Beslistabel() {
   );
 }
 
-function Gebruikers() {
-  const [lijst, setLijst] = useState<GebruikerRij[]>([]);
+function Instellingen() {
+  const [naam, setNaam] = useState('');
   const [prijs, setPrijs] = useState<Prijsinstelling | null>(null);
-  const [nieuw, setNieuw] = useState({ email: '', naam: '', wachtwoord: '', rollen: ['opsteller'] as Rol[] });
   const [fout, setFout] = useState('');
   const [melding, setMelding] = useState('');
-  const laad = () => { tapi.gebruikers().then(setLijst).catch((e) => setFout(e.message)); tapi.prijsinstelling().then(setPrijs).catch(() => {}); };
-  useEffect(laad, []);
-  const doe = async (f: () => Promise<unknown>, ok = '') => { setFout(''); setMelding(''); try { await f(); setMelding(ok); laad(); } catch (e) { setFout((e as Error).message); } };
-  const wissel = (rollen: Rol[], r: Rol) => (rollen.includes(r) ? rollen.filter((x) => x !== r) : [...rollen, r]);
+  useEffect(() => {
+    tapi.naam().then((n) => setNaam(n.naam)).catch((e) => setFout(e.message));
+    tapi.prijsinstelling().then(setPrijs).catch((e) => setFout(e.message));
+  }, []);
+  const doe = async (f: () => Promise<unknown>, ok: string) => { setFout(''); setMelding(''); try { await f(); setMelding(ok); } catch (e) { setFout((e as Error).message); } };
   return (
     <div className="pagina breed">
-      <Kop titel="Gebruikers en prijzen" />
+      <Kop titel="Naam en prijzen" />
       {fout && <Melding soort="fout">{fout}</Melding>}
       {melding && <Melding soort="ok">{melding}</Melding>}
       <div className="kaartje">
-        <h3>Gebruikers</h3>
-        <table className="lijst-tabel">
-          <thead><tr><th>Naam</th><th>E-mail</th>{ROLLEN.map((r) => <th key={r}>{r}</th>)}<th>Actief</th></tr></thead>
-          <tbody>
-            {lijst.map((g) => (
-              <tr key={g.id}>
-                <td>{g.naam}</td><td>{g.email}</td>
-                {ROLLEN.map((r) => <td key={r}><input type="checkbox" checked={g.rollen.includes(r)} onChange={() => doe(() => tapi.bewaarGebruiker(g.id, { naam: g.naam, rollen: wissel(g.rollen, r), actief: g.actief }))} /></td>)}
-                <td><input type="checkbox" checked={g.actief} onChange={() => doe(() => tapi.bewaarGebruiker(g.id, { naam: g.naam, rollen: g.rollen, actief: !g.actief }))} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <h4>Nieuwe gebruiker</h4>
-        <div className="raster">
-          <Veld label="Naam"><input value={nieuw.naam} onChange={(e) => setNieuw({ ...nieuw, naam: e.target.value })} /></Veld>
-          <Veld label="E-mail"><input type="email" value={nieuw.email} onChange={(e) => setNieuw({ ...nieuw, email: e.target.value })} /></Veld>
-          <Veld label="Wachtwoord" hint="Minimaal 10 tekens"><input type="password" autoComplete="new-password" value={nieuw.wachtwoord} onChange={(e) => setNieuw({ ...nieuw, wachtwoord: e.target.value })} /></Veld>
-          <Veld label="Rollen"><span className="rij">{ROLLEN.map((r) => <label key={r}><input type="checkbox" checked={nieuw.rollen.includes(r)} onChange={() => setNieuw({ ...nieuw, rollen: wissel(nieuw.rollen, r) })} /> {r}</label>)}</span></Veld>
-        </div>
-        <button className="primair" disabled={!nieuw.naam || !nieuw.email || !nieuw.wachtwoord} onClick={() => doe(async () => { await tapi.nieuweGebruiker(nieuw); setNieuw({ email: '', naam: '', wachtwoord: '', rollen: ['opsteller'] }); }, 'Gebruiker toegevoegd.')}>Toevoegen</button>
-        <p className="hint">Wie een plan vrijgeeft heeft de rol reviewer nodig. De prijsindicatie is alleen zichtbaar voor beheerders.</p>
+        <h3>Jouw naam</h3>
+        <Veld label="Naam" hint="Komt in het logboek en als opsteller op het tracéplan"><input value={naam} onChange={(e) => setNaam(e.target.value)} /></Veld>
+        <button disabled={!naam.trim()} onClick={() => doe(() => tapi.bewaarNaam(naam), 'Naam opgeslagen.')}>Opslaan</button>
       </div>
       {prijs && (
         <div className="kaartje">
@@ -130,12 +107,12 @@ function Gebruikers() {
             <Veld label="Bedrag per knelpunt (EUR)"><Getal waarde={prijs.perKnelpunt} stap={5} onChange={(n) => setPrijs({ ...prijs, perKnelpunt: n })} /></Veld>
           </div>
           <button onClick={() => doe(() => tapi.bewaarPrijsinstelling(prijs), 'Prijsinstelling opgeslagen.')}>Opslaan</button>
-          <p className="hint">Alle knelpunten tellen mee, ook inritten. De indicatie staat per tracé op het tabblad Review.</p>
+          <p className="hint">Alle knelpunten tellen mee, ook inritten. De indicatie staat per tracé op het tabblad Logboek.</p>
         </div>
       )}
     </div>
   );
 }
 
-export const BeslistabelPagina = () => <MetLogin><Beslistabel /></MetLogin>;
-export const GebruikersPagina = () => <MetLogin><Gebruikers /></MetLogin>;
+export const BeslistabelPagina = () => <Beslistabel />;
+export const InstellingenPagina = () => <Instellingen />;

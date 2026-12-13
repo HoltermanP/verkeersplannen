@@ -13,7 +13,7 @@ import { Tarieven } from './paginas/Tarieven';
 import { Facturen } from './paginas/Facturen';
 import { Traces } from './paginas/Traces';
 import { TracePagina } from './paginas/TracePagina';
-import { BeslistabelPagina, GebruikersPagina } from './paginas/TraceBeheer';
+import { BeslistabelPagina, InstellingenPagina } from './paginas/TraceBeheer';
 import { Vangnet } from './ui';
 
 export function App() {
@@ -56,7 +56,7 @@ export function App() {
           <Route path="/traces" element={<Traces />} />
           <Route path="/trace/:id/*" element={<TracePagina />} />
           <Route path="/beheer/beslistabel" element={<BeslistabelPagina />} />
-          <Route path="/beheer/gebruikers" element={<GebruikersPagina />} />
+          <Route path="/beheer/instellingen" element={<InstellingenPagina />} />
           <Route path="/klanten" element={<Klanten />} />
           <Route path="/facturen" element={<Facturen />} />
           <Route path="/tarieven" element={<Tarieven />} />

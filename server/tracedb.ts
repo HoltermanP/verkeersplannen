@@ -1,12 +1,10 @@
-// Tabellen en opslagfuncties voor tracéplannen, gebruikers en de beslistabel.
+// Tabellen en opslagfuncties voor tracéplannen en de beslistabel.
 // Bewust in een eigen bestand: de bestaande tabellen voor losse verkeersplannen blijven ongemoeid.
 import type { Brondata } from '../src/core/trace/brondata';
 import type { AuditRegel, BeslistabelVersie, Knelpunt, Prijsinstelling, Trace, TraceFase, Wegvak } from '../src/core/trace/types';
 import { db, nu } from './db';
 
 db.exec(`
-  CREATE TABLE IF NOT EXISTS gebruikers (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, naam TEXT NOT NULL, rollen TEXT NOT NULL, hash TEXT NOT NULL, actief INTEGER NOT NULL DEFAULT 1, aangemaakt TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS sessies (token TEXT PRIMARY KEY, gebruiker_id TEXT NOT NULL, verloopt TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS traces (id TEXT PRIMARY KEY, data TEXT NOT NULL, gewijzigd TEXT NOT NULL, gearchiveerd TEXT);
   CREATE TABLE IF NOT EXISTS trace_wegvakken (id TEXT PRIMARY KEY, trace_id TEXT NOT NULL, volgorde INTEGER NOT NULL, data TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS trace_knelpunten (id TEXT PRIMARY KEY, trace_id TEXT NOT NULL, volgorde INTEGER NOT NULL, data TEXT NOT NULL);
@@ -17,7 +15,6 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS beslistabel_versies (versie INTEGER PRIMARY KEY, data TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, trace_id TEXT NOT NULL, op TEXT NOT NULL, door TEXT NOT NULL, naam TEXT NOT NULL, actie TEXT NOT NULL, onderwerp TEXT NOT NULL, oud TEXT, nieuw TEXT, toelichting TEXT NOT NULL DEFAULT '');
   CREATE INDEX IF NOT EXISTS audit_log_trace ON audit_log (trace_id);
-  CREATE TABLE IF NOT EXISTS review_tijd (trace_id TEXT NOT NULL, soort TEXT NOT NULL, onderwerp_id TEXT NOT NULL, gebruiker TEXT NOT NULL, seconden REAL NOT NULL DEFAULT 0, bijgewerkt TEXT NOT NULL, PRIMARY KEY (trace_id, soort, onderwerp_id, gebruiker));
   CREATE TABLE IF NOT EXISTS trace_brondata (trace_id TEXT PRIMARY KEY, sleutel TEXT NOT NULL, data TEXT NOT NULL, opgehaald TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS trace_instellingen (sleutel TEXT PRIMARY KEY, data TEXT NOT NULL, gewijzigd TEXT NOT NULL);
 `);
@@ -90,15 +87,6 @@ export function auditVan(traceId: string): AuditRegel[] {
     id: r.id as number, traceId: r.trace_id as string, op: r.op as string, door: r.door as string, naam: r.naam as string, actie: r.actie as string, onderwerp: r.onderwerp as string,
     oud: r.oud ? JSON.parse(r.oud as string) : null, nieuw: r.nieuw ? JSON.parse(r.nieuw as string) : null, toelichting: (r.toelichting as string) ?? '',
   }));
-}
-
-// ---------- Reviewtijd ----------
-export function telReviewtijd(traceId: string, soort: 'wegvak' | 'knelpunt', onderwerpId: string, gebruiker: string, seconden: number) {
-  db.prepare(`INSERT INTO review_tijd (trace_id, soort, onderwerp_id, gebruiker, seconden, bijgewerkt) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(trace_id, soort, onderwerp_id, gebruiker) DO UPDATE SET seconden = seconden + excluded.seconden, bijgewerkt = excluded.bijgewerkt`).run(traceId, soort, onderwerpId, gebruiker, seconden, nu());
-}
-export function reviewtijdVan(traceId: string) {
-  return db.prepare('SELECT soort, onderwerp_id AS onderwerpId, gebruiker, seconden FROM review_tijd WHERE trace_id = ?').all(traceId) as { soort: 'wegvak' | 'knelpunt'; onderwerpId: string; gebruiker: string; seconden: number }[];
 }
 
 // ---------- Beslistabel ----------

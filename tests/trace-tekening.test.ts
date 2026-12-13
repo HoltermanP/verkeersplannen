@@ -8,7 +8,7 @@ import { geldendType, moetHandmatig, standaardInvoer, typeCode, type Beslistabel
 import { hattemBrondata, hattemTrace } from './trace-hulp';
 
 const tabel: BeslistabelVersie = { versie: 1, aangemaakt: '', door: '', omschrijving: '', vergrendeld: false, regels: standaardBeslistabel() };
-const trace: Trace = { id: 't', naam: 'Test', projectnummer: 'TP', klantId: null, status: 'concept', aangemaakt: '', gewijzigd: '', opsteller: { id: 'u', naam: 'U' }, lijn: hattemTrace().map(naarWGS), invoer: standaardInvoer('2027-01-11'), methodes: {} };
+const trace: Trace = { id: 't', naam: 'Test', projectnummer: 'TP', klantId: null, aangemaakt: '', gewijzigd: '', opsteller: { id: 'u', naam: 'U' }, lijn: hattemTrace().map(naarWGS), invoer: standaardInvoer('2027-01-11'), methodes: {} };
 const plan = verwerkTrace(trace, hattemBrondata(), tabel);
 
 describe('tekeningen van het tracéplan', () => {

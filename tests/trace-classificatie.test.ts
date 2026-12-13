@@ -147,7 +147,7 @@ describe('groeperen', () => {
     for (const g of groepen(wv)) expect(new Set(g.wegvakken.map((w) => w.kenmerken.wegbeheerder.waarde?.naam)).size).toBe(1);
   });
 
-  it('behoudt een override van de reviewer bij opnieuw verwerken', () => {
+  it('behoudt een override bij opnieuw verwerken', () => {
     const ruw = segmenteer(lijnX(0, 300, -5), 0.6, 'rechts', rechteWeg({ lengte: 300 })).wegvakken;
     const eerst = maakWegvakken(ruw, invoer(), regels, [], id);
     eerst[0].override = { type: { auto: 'A1', fiets: 'F0', voet: 'V0' }, toelichting: 'bus', door: 'u1', naam: 'Reviewer', op: '2027-01-01' };

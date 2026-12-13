@@ -4,22 +4,18 @@ import { Kaart, type KaartHandle } from '../Kaart';
 import { Melding } from '../ui';
 import type { TraceTabProps } from '../paginas/TracePagina';
 import { tapi } from './api';
-import { codeVan, HANDMATIG_KLEUR, KenmerkWaarde, kleurVan, naamMaatregel, station, tijdNL, TypeKiezer, typeKleuren, useReviewtijd } from './gemeen';
-import { useSessie } from './Sessie';
+import { codeVan, HANDMATIG_KLEUR, KenmerkWaarde, kleurVan, naamMaatregel, station, tijdNL, TypeKiezer, typeKleuren } from './gemeen';
 
 const STANDAARD: Maatregeltype = { auto: 'A0', fiets: 'F0', voet: 'V0' };
 
-export function WegvakkenTab({ plan, zetPlan, bewerkbaar }: TraceTabProps) {
+export function WegvakkenTab({ plan, zetPlan }: TraceTabProps) {
   const { trace, wegvakken } = plan;
-  const sessie = useSessie();
   const kaart = useRef<KaartHandle>(null);
   const [gekozen, setGekozen] = useState<string | null>(null);
   const [bezig, setBezig] = useState('');
   const [fout, setFout] = useState('');
   const kleuren = useMemo(() => typeKleuren(wegvakken), [wegvakken]);
-  const inReview = trace.status === 'in review' && sessie.heeft('reviewer');
   const w = wegvakken.find((x) => x.id === gekozen) ?? null;
-  useReviewtijd(trace.id, 'wegvak', w?.id ?? null, inReview);
   useEffect(() => { if (trace.lijn.length >= 2) setTimeout(() => kaart.current?.zoomNaar(trace.lijn), 400); }, [trace.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function verwerk(vers: boolean) {
@@ -34,7 +30,6 @@ export function WegvakkenTab({ plan, zetPlan, bewerkbaar }: TraceTabProps) {
   };
 
   const handmatig = wegvakken.filter(moetHandmatig).length;
-  const beoordeeld = wegvakken.filter((x) => x.beoordeeld).length;
   const groepen = new Set(wegvakken.map((x) => x.groep)).size;
   return (
     <div className="tab-inhoud twee-kolom kaart-links">
@@ -56,21 +51,21 @@ export function WegvakkenTab({ plan, zetPlan, bewerkbaar }: TraceTabProps) {
         <div className="kaartje">
           <div className="rij tussen">
             <h3 style={{ margin: 0 }}>Wegvakken</h3>
-            {bewerkbaar && <span className="rij">
+            <span className="rij">
               <button className="primair" disabled={!!bezig || trace.lijn.length < 2} onClick={() => verwerk(false)}>{wegvakken.length ? 'Opnieuw verwerken' : 'Tracé verwerken'}</button>
               {wegvakken.length > 0 && <button disabled={!!bezig} title="Haal de brongegevens opnieuw op in plaats van de bewaarde kopie te gebruiken" onClick={() => verwerk(true)}>Bronnen verversen</button>}
-            </span>}
+            </span>
           </div>
           {bezig && <p className="hint">{bezig}</p>}
-          {trace.verwerking && <p className="hint">Verwerkt op {tijdNL(trace.verwerking.op)} met beslistabel versie {trace.beslistabelVersie}. {wegvakken.length} wegvakken in {groepen} groepen, {kleuren.size} maatregeltypes{handmatig ? `, ${handmatig} handmatig te beoordelen` : ''}. {trace.status !== 'concept' && `Beoordeeld: ${beoordeeld} van ${wegvakken.length}.`}</p>}
+          {trace.verwerking && <p className="hint">Verwerkt op {tijdNL(trace.verwerking.op)} met beslistabel versie {trace.beslistabelVersie}. {wegvakken.length} wegvakken in {groepen} groepen, {kleuren.size} maatregeltypes{handmatig ? `, ${handmatig} handmatig te beoordelen` : ''}.</p>}
           {!trace.verwerking && <p className="hint">Het tracé is nog niet verwerkt. Bij verwerken wordt het opgedeeld in wegvakken en krijgt elk wegvak een maatregeltype uit de beslistabel.</p>}
           {trace.verwerking?.meldingen.map((m, i) => <Melding key={i} soort={m.ernst === 'info' ? 'info' : m.ernst}><b>{m.bron}:</b> {m.tekst}</Melding>)}
         </div>
-        {w && <Detail key={w.id} w={w} plan={plan} zetPlan={zetPlan} inReview={inReview} setFout={setFout} />}
+        {w && <Detail key={w.id} w={w} plan={plan} zetPlan={zetPlan} setFout={setFout} />}
         {wegvakken.length > 0 && (
           <div className="scrol" style={{ maxHeight: w ? 260 : 520 }}>
             <table className="lijst-tabel">
-              <thead><tr><th>Nr</th><th>Van - tot</th><th>Straat</th><th>Beheerder</th><th>km/u</th><th>Type</th><th /></tr></thead>
+              <thead><tr><th>Nr</th><th>Van - tot</th><th>Straat</th><th>Beheerder</th><th>km/u</th><th>Type</th></tr></thead>
               <tbody>
                 {wegvakken.map((x) => (
                   <tr key={x.id} className={'klikbaar' + (x.id === gekozen ? ' gekozen' : '')} onClick={() => kies(x.id)}>
@@ -80,20 +75,19 @@ export function WegvakkenTab({ plan, zetPlan, bewerkbaar }: TraceTabProps) {
                     <td>{x.kenmerken.wegbeheerder.waarde?.naam ?? '-'}</td>
                     <td>{x.kenmerken.maxSnelheid.waarde ?? '?'}</td>
                     <td><span className="type-vlek" style={{ background: kleurVan(x, kleuren) }} /><span className={moetHandmatig(x) ? 'handmatig' : ''}>{codeVan(x)}</span>{x.override && ' *'}</td>
-                    <td>{x.beoordeeld && <span className="vink" title={`Beoordeeld door ${x.beoordeeld.naam}`}>✓</span>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-        {wegvakken.some((x) => x.override) && <p className="hint">* maatregeltype overschreven door de reviewer</p>}
+        {wegvakken.some((x) => x.override) && <p className="hint">* maatregeltype met de hand gekozen</p>}
       </aside>
     </div>
   );
 }
 
-function Detail({ w, plan, zetPlan, inReview, setFout }: { w: Wegvak; plan: TraceTabProps['plan']; zetPlan: TraceTabProps['zetPlan']; inReview: boolean; setFout: (s: string) => void }) {
+function Detail({ w, plan, zetPlan, setFout }: { w: Wegvak; plan: TraceTabProps['plan']; zetPlan: TraceTabProps['zetPlan']; setFout: (s: string) => void }) {
   const k = w.kenmerken, c = w.classificatie;
   const type = geldendType(w);
   const [nieuw, setNieuw] = useState<Maatregeltype>(type ?? STANDAARD);
@@ -132,12 +126,9 @@ function Detail({ w, plan, zetPlan, inReview, setFout }: { w: Wegvak; plan: Trac
           {Object.entries(c.invoer).map(([veld, v]) => <div key={veld} style={{ display: 'contents' }}><dt>{VELD_LABEL[veld as Invoerveld] ?? veld}</dt><dd>{v === null ? <span className="handmatig">ontbreekt</span> : typeof v === 'boolean' ? jaNee(v) : String(v)}</dd></div>)}
         </dl>
       </details>
-      {inReview && (
-        <div style={{ marginTop: 8 }}>
+      <div style={{ marginTop: 8 }}>
           {!open && (
             <div className="rij">
-              {!moetHandmatig(w) && !w.beoordeeld && <button className="primair" onClick={() => doe(() => tapi.beoordeelWegvak(plan.trace.id, w.id))}>Akkoord met {typeCode(type!)}</button>}
-              {w.beoordeeld && <span className="vink">✓ beoordeeld door {w.beoordeeld.naam}</span>}
               <button onClick={() => setOpen(true)}>Type overschrijven</button>
               {w.override && <button onClick={() => { const t = prompt('Toelichting bij het intrekken van de override'); if (t) doe(() => tapi.overschrijf(plan.trace.id, w.id, { type: null, toelichting: t })); }}>Override intrekken</button>}
             </div>
@@ -152,8 +143,7 @@ function Detail({ w, plan, zetPlan, inReview, setFout }: { w: Wegvak; plan: Trac
               </div>
             </div>
           )}
-        </div>
-      )}
+      </div>
     </div>
   );
 }

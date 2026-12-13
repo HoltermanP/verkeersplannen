@@ -188,7 +188,7 @@ export function detecteerKnelpunten(
       toelichting: r.toelichting, bron: r.bron, kruising: r.kruising, methode: r.methode, werkvak: stuk.map(naarWGS) as LngLat[],
       aanloop: net?.aanloop(stuk.map(naarWGS) as LngLat[], BRON_NAAM.nwb),
       maatregel: oud?.aangepast ? oud.maatregel : r.maatregel ?? null, symbolen: oud?.symbolen ?? [],
-      omleiding: oud?.omleiding, omleidingLijn: oud?.omleidingLijn, aangepast: oud?.aangepast, beoordeeld: oud?.beoordeeld,
+      omleiding: oud?.omleiding, omleidingLijn: oud?.omleidingLijn, aangepast: oud?.aangepast,
     };
   });
 }

@@ -41,7 +41,7 @@ export function FaseringTab({ plan }: TraceTabProps) {
         <div className="kaartje">
           <h3>Fasering per week</h3>
           <p className="hint">Start {datumNL(trace.invoer.startdatum)}, {trace.invoer.dagproductie} m per werkdag, werkvak maximaal {trace.invoer.maxWerkvakLengte} m. Open kruising: {trace.invoer.dagenPerKruising} dag(en) extra, boring: {trace.invoer.dagenPerBoring}. Klaar op {datumNL(fasen[fasen.length - 1].tot)} ({fasen.reduce((s, x) => s + x.werkdagen, 0)} werkdagen).</p>
-          {blokkerend > 0 && <Melding soort="fout">{blokkerend} blokkerend conflict: het plan kan zo niet worden vrijgegeven.</Melding>}
+          {blokkerend > 0 && <Melding soort="fout">{blokkerend} blokkerend conflict: op de export staat CONCEPT tot dit is opgelost.</Melding>}
         </div>
         <div className="scrol" style={{ maxHeight: 360 }}>
           <table className="lijst-tabel">

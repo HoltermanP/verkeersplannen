@@ -5,9 +5,8 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { Factuur, GebiedProfiel, GemeenteProfiel, Instellingen, Intake, Klant, LngLat, Project } from '../src/core';
 import { db, DB_PAD, nu, tabel } from './db';
-import { registreerAuth } from './auth';
 import { registreerTrace } from './trace';
-import { registreerReview } from './review';
+import { registreerBewerking } from './tracebewerking';
 import { isExtern, isPubliek } from './toegang';
 import { klantPubliek, linkVerlopen, schoneIntake, schoonWerkvak } from './intake';
 import { BACKUP_MAP, backups, laatsteBackup, maakBackup, planBackups, zetBackupTerug } from './backup';
@@ -285,10 +284,9 @@ app.post<{ Body: { lijnen: LngLat[][]; straal?: number } }>('/api/werken', async
   }
 });
 
-// ---------- Tracéplannen en login ----------
-registreerAuth(app);
+// ---------- Tracéplannen ----------
 registreerTrace(app);
-registreerReview(app);
+registreerBewerking(app);
 
 // ---------- Webapp (productie) ----------
 const dist = resolve('dist');

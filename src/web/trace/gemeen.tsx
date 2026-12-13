@@ -1,7 +1,5 @@
 // Gedeelde hulpjes voor de tracéplan-tabs.
-import { useEffect, useRef } from 'react';
 import { CATALOGUS, geldendType, moetHandmatig, typeCode, type Kenmerk, type Knelpunt, type KnelpuntSoort, type Maatregeltype, type Wegvak } from '../../core';
-import { tapi } from './api';
 
 export const HANDMATIG_KLEUR = '#c01c28';
 const PALET = ['#1a73e8', '#188038', '#e37400', '#9334e6', '#00838f', '#c2185b', '#5d4037', '#7cb342', '#3949ab', '#f9a825', '#00695c', '#6d4c41'];
@@ -49,25 +47,6 @@ export function TypeKiezer({ waarde, onChange, disabled }: { waarde: Maatregelty
     </label>
   );
   return <div className="type-kiezer">{kies('auto', 'Auto')}{kies('fiets', 'Fiets')}{kies('voet', 'Voetganger')}</div>;
-}
-
-/** Meet hoe lang een reviewer een wegvak of knelpunt open heeft en meldt dat in blokken aan de server. Telt alleen als het venster zichtbaar is. */
-export function useReviewtijd(traceId: string, soort: 'wegvak' | 'knelpunt', onderwerpId: string | null, actief: boolean) {
-  const sinds = useRef(0);
-  useEffect(() => {
-    if (!actief || !onderwerpId) return;
-    sinds.current = Date.now();
-    let telt = !document.hidden;
-    const meld = () => {
-      const s = Math.round((Date.now() - sinds.current) / 1000);
-      sinds.current = Date.now();
-      if (telt && s >= 1 && s < 600) tapi.reviewtijd(traceId, { soort, onderwerpId, seconden: s }).catch(() => { /* meting is bijzaak */ });
-    };
-    const zicht = () => { if (document.hidden) { meld(); telt = false; } else { telt = true; sinds.current = Date.now(); } };
-    const timer = window.setInterval(meld, 30000);
-    document.addEventListener('visibilitychange', zicht);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', zicht); meld(); };
-  }, [traceId, soort, onderwerpId, actief]);
 }
 
 export const kruisingNaam = (k: Knelpunt) => k.naam.replace(/^(Perskuip|Ontvangstkuip|Wegkruising)\s*/i, '');

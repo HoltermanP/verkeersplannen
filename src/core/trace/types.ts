@@ -4,15 +4,11 @@
 import type { CrowStatus } from '../crow96b';
 import type { LngLat, OmleidingAdvies, Symbool, Wegbeheerdersoort, Wegcategorie } from '../types';
 
-export type TraceStatus = 'concept' | 'in review' | 'vrijgegeven';
-export type Rol = 'opsteller' | 'reviewer' | 'beheerder';
 export type KruisingMethode = 'open' | 'boring';
 
 export interface Gebruiker {
   id: string;
-  email: string;
   naam: string;
-  rollen: Rol[];
 }
 
 export interface TraceInvoer {
@@ -43,21 +39,11 @@ export const standaardInvoer = (vandaag = new Date().toISOString().slice(0, 10))
   afsluitingToegestaan: false, afstandSchoolZorg: 200, afstandBushalte: 50, dagenPerKruising: 1, dagenPerBoring: 2,
 });
 
-export interface Vrijgave {
-  door: string; // gebruiker-id
-  naam: string;
-  op: string;
-  /** Kenmerk dat op de vrijgegeven PDF staat; de server geeft het alleen af bij status vrijgegeven. */
-  kenmerk: string;
-  toelichting: string;
-}
-
 export interface Trace {
   id: string;
   naam: string;
   projectnummer: string;
   klantId: string | null;
-  status: TraceStatus;
   aangemaakt: string;
   gewijzigd: string;
   opsteller: { id: string; naam: string };
@@ -70,7 +56,6 @@ export interface Trace {
   /** Versie van de beslistabel waarmee de laatste verwerking is gedaan. */
   beslistabelVersie?: number;
   verwerking?: Verwerking;
-  vrijgave?: Vrijgave;
 }
 
 export interface Bronmelding {
@@ -142,7 +127,7 @@ export interface Classificatie {
   invoer: Record<string, number | string | boolean | null>;
   /** Weg moet dicht: omleiding nodig. */
   afsluiting: boolean;
-  /** Opmerkingen uit de meting voor de reviewer. */
+  /** Opmerkingen uit de meting. */
   opmerkingen?: string[];
 }
 
@@ -167,11 +152,9 @@ export interface Wegvak {
   override?: Override;
   /** Groep van aangrenzende wegvakken met hetzelfde type en dezelfde beheerder. */
   groep: string;
-  /** Door de reviewer beoordeeld. */
-  beoordeeld?: { door: string; naam: string; op: string };
 }
 
-/** Het maatregeltype dat geldt: de override van de reviewer, anders het voorstel. */
+/** Het maatregeltype dat geldt: de handmatige keuze, anders het voorstel. */
 export const geldendType = (w: Wegvak): Maatregeltype | null => w.override?.type ?? w.classificatie.voorstel;
 export const moetHandmatig = (w: Wegvak) => !w.override && (w.classificatie.handmatig.length > 0 || !w.classificatie.voorstel);
 
@@ -213,9 +196,8 @@ export interface Knelpunt {
   symbolen: Symbool[];
   omleiding?: OmleidingAdvies;
   omleidingLijn?: LngLat[];
-  /** Aanpassing door de reviewer (symbolen verplaatst/toegevoegd, maatregel gewijzigd). */
+  /** Handmatige aanpassing (symbolen verplaatst/toegevoegd, maatregel gewijzigd). */
   aangepast?: { toelichting: string; door: string; naam: string; op: string };
-  beoordeeld?: { door: string; naam: string; op: string };
 }
 
 export interface Faseconflict {
@@ -279,7 +261,7 @@ export interface BeslistabelVersie {
   regels: Beslisregel[];
 }
 
-// ---------- Review en prijs ----------
+// ---------- Logboek en prijs ----------
 
 export interface AuditRegel {
   id: number;
@@ -292,13 +274,6 @@ export interface AuditRegel {
   oud: unknown;
   nieuw: unknown;
   toelichting: string;
-}
-
-export interface Reviewtijd {
-  onderwerpSoort: 'wegvak' | 'knelpunt';
-  onderwerpId: string;
-  gebruiker: string;
-  seconden: number;
 }
 
 export interface Prijsinstelling {

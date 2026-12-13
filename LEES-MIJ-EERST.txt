@@ -18,4 +18,4 @@ Blokkeert je computer het bestand?
 Je hebt internet nodig voor de kaarten en de open data.
 Je begint met een lege database. Wat je invoert, blijft op je eigen computer
 (map "data" in de uitgepakte map).
-Voor Tracéplannen maak je bij het eerste gebruik zelf een beheerder aan.
+Gebruik je Tracéplannen, vul dan je naam in onder "Naam en prijzen".

@@ -1,7 +1,5 @@
-// Verwerking, beslistabel, reviewflow en prijsindicatie voor tracéplannen.
-// Kern van de reviewflow: geen plan gaat naar buiten zonder vrijgave door een reviewer. De server legt vast
-// wie wat wanneer wijzigt en geeft het vrijgavekenmerk alleen af bij status vrijgegeven.
-import { createHash, randomBytes } from 'node:crypto';
+// Verwerking, beslistabel, handmatige aanpassingen en prijsindicatie voor tracéplannen. Elke wijziging komt in het logboek.
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { naarRD } from '../src/core/geo';
 import { CATALOGUS } from '../src/core/maatregelen';
@@ -11,13 +9,13 @@ import { faseer } from '../src/core/trace/fasering';
 import { detecteerKnelpunten } from '../src/core/trace/knelpunten';
 import { verwerkTrace } from '../src/core/trace/verwerk';
 import {
-  geldendType, moetHandmatig, typeCode, type Beslisregel, type BeslistabelVersie, type Gebruiker, type Maatregeltype, type Prijsinstelling, type Trace, type TraceStatus,
+  geldendType, moetHandmatig, typeCode, type Beslisregel, type BeslistabelVersie, type Gebruiker, type Maatregeltype, type Prijsinstelling, type Trace,
 } from '../src/core/trace/types';
 import type { OmleidingAdvies, LngLat, Symbool } from '../src/core/types';
-import { eis } from './auth';
+import { ik, NAAM_STANDAARD } from './ik';
 import { haalBrondata } from './bronnen';
 import { nu } from './db';
-import { beslistabel, brondata, fasen, instelling, knelpunten, log, PRIJS_STANDAARD, reviewtijdVan, telReviewtijd, traces, transactie, wegvakken, zetInstelling } from './tracedb';
+import { beslistabel, brondata, fasen, instelling, knelpunten, log, PRIJS_STANDAARD, traces, transactie, wegvakken, zetInstelling } from './tracedb';
 import { planVan } from './trace';
 
 const lijnSleutel = (t: Trace) => createHash('sha1').update(JSON.stringify(t.lijn)).digest('hex');
@@ -58,7 +56,7 @@ function zorgVoorBeslistabel(): BeslistabelVersie {
   return v;
 }
 
-export function registreerReview(app: FastifyInstance) {
+export function registreerBewerking(app: FastifyInstance) {
   zorgVoorBeslistabel();
   const osm = async (query: string) => {
     const res = await app.inject({ method: 'POST', url: '/api/osm', payload: { query } });
@@ -67,14 +65,11 @@ export function registreerReview(app: FastifyInstance) {
     return j.elements;
   };
   type Rq<B = unknown> = FastifyRequest<{ Params: { id: string; oid?: string }; Body: B }>;
-  /** Haal het tracé op en controleer rol en status. */
-  function open(req: Rq, rep: FastifyReply, rollen: Parameters<typeof eis>[2][], statussen: TraceStatus[]): { g: Gebruiker; t: Trace } | null {
-    const g = eis(req, rep, ...rollen);
-    if (!g) return null;
+  /** Haal het tracé op; stuurt 404 en geeft null als het niet bestaat. */
+  function open(req: Rq, rep: FastifyReply): { g: Gebruiker; t: Trace } | null {
     const t = traces.een(req.params.id);
     if (!t) { rep.code(404).send({ fout: 'Tracéplan niet gevonden.' }); return null; }
-    if (!statussen.includes(t.status)) { rep.code(409).send({ fout: `Dit kan niet bij status "${t.status}" (wel bij: ${statussen.join(', ')}).` }); return null; }
-    return { g, t };
+    return { g: ik(), t };
   }
   /** Knelpunten en fasering opnieuw afleiden uit de bewaarde brondata (na een override of andere methode). */
   function herleid(t: Trace) {
@@ -88,7 +83,7 @@ export function registreerReview(app: FastifyInstance) {
 
   // ---------- Verwerken: bronnen ophalen, segmenteren, classificeren, knelpunten, faseren ----------
   app.post('/api/traces/:id/verwerk', async (req: Rq<{ vers?: boolean }>, rep) => {
-    const o = open(req, rep, ['opsteller', 'beheerder'], ['concept']);
+    const o = open(req, rep);
     if (!o) return;
     const { g, t } = o;
     if (t.lijn.length < 2) return rep.code(400).send({ fout: 'Voer eerst een tracé in.' });
@@ -113,17 +108,16 @@ export function registreerReview(app: FastifyInstance) {
   });
 
   app.post('/api/traces/:id/faseer', async (req: Rq, rep) => {
-    const o = open(req, rep, ['opsteller', 'beheerder', 'reviewer'], ['concept', 'in review']);
+    const o = open(req, rep);
     if (!o) return;
     fasen.vervang(o.t.id, faseer(o.t.verwerking?.lengte ?? 0, o.t.invoer, wegvakken.van(o.t.id), knelpunten.van(o.t.id)));
     return planVan(o.t.id);
   });
 
   // ---------- Beslistabel ----------
-  app.get('/api/beslistabel', async (req, rep) => { if (eis(req, rep)) return beslistabel.versies(); });
+  app.get('/api/beslistabel', async () => beslistabel.versies());
   app.post<{ Body: { omschrijving: string; regels: Beslisregel[] } }>('/api/beslistabel', async (req, rep) => {
-    const g = eis(req, rep, 'beheerder');
-    if (!g) return;
+    const g = ik();
     const fout = controleerRegels(req.body?.regels) ?? (String(req.body?.omschrijving ?? '').trim().length < 5 ? 'Beschrijf wat er in deze versie is gewijzigd.' : null);
     if (fout) return rep.code(400).send({ fout });
     const v: BeslistabelVersie = { versie: (beslistabel.laatste()?.versie ?? 0) + 1, aangemaakt: nu(), door: g.naam, omschrijving: req.body.omschrijving.trim(), vergrendeld: false, regels: req.body.regels };
@@ -131,60 +125,9 @@ export function registreerReview(app: FastifyInstance) {
     return v;
   });
 
-  // ---------- Status: concept -> in review -> vrijgegeven ----------
-  app.post('/api/traces/:id/status', async (req: Rq<{ naar: TraceStatus; toelichting: string }>, rep) => {
-    const g = eis(req, rep);
-    if (!g) return;
-    const t = traces.een(req.params.id);
-    if (!t) return rep.code(404).send({ fout: 'Tracéplan niet gevonden.' });
-    const naar = req.body?.naar, toelichting = String(req.body?.toelichting ?? '').trim();
-    const heeft = (...r: string[]) => r.some((x) => g.rollen.includes(x as never));
-    const weiger = (code: number, fout: string) => rep.code(code).send({ fout });
-    const wv = wegvakken.van(t.id), kp = knelpunten.van(t.id), fs = fasen.van(t.id);
-    if (t.status === 'concept' && naar === 'in review') {
-      if (!heeft('opsteller', 'beheerder')) return weiger(403, 'Alleen de opsteller of een beheerder kan een plan ter review aanbieden.');
-      if (!t.verwerking || !wv.length) return weiger(409, 'Verwerk het tracé eerst.');
-    } else if (t.status === 'in review' && naar === 'vrijgegeven') {
-      if (!heeft('reviewer')) return weiger(403, 'Alleen een reviewer kan een plan vrijgeven.');
-      const open = [
-        wv.filter(moetHandmatig).length && `${wv.filter(moetHandmatig).length} wegvak(ken) staan nog op "handmatig beoordelen"`,
-        wv.filter((w) => !w.beoordeeld).length && `${wv.filter((w) => !w.beoordeeld).length} wegvak(ken) zijn nog niet beoordeeld`,
-        kp.filter((k) => !k.beoordeeld).length && `${kp.filter((k) => !k.beoordeeld).length} knelpunt(en) zijn nog niet beoordeeld`,
-        fs.some((f) => f.conflicten.some((c) => c.ernst === 'blokkerend')) && 'de fasering heeft een blokkerend conflict',
-      ].filter(Boolean);
-      if (open.length) return weiger(409, `Vrijgeven kan nog niet: ${open.join('; ')}.`);
-    } else if ((t.status === 'in review' || t.status === 'vrijgegeven') && naar === 'concept') {
-      if (!heeft('reviewer', 'beheerder', 'opsteller') || (t.status === 'vrijgegeven' && !heeft('reviewer', 'beheerder'))) return weiger(403, 'Geen rechten om het plan terug te zetten naar concept.');
-      if (toelichting.length < 5) return weiger(400, 'Geef een toelichting bij het terugzetten naar concept.');
-    } else return weiger(409, `Van "${t.status}" naar "${naar}" kan niet. De volgorde is concept, in review, vrijgegeven.`);
-    transactie(() => {
-      const oud = t.status;
-      t.status = naar;
-      if (naar === 'vrijgegeven') t.vrijgave = { ...wie(g), kenmerk: `VRIJ-${t.projectnummer}-${randomBytes(3).toString('hex').toUpperCase()}`, toelichting };
-      else if (t.vrijgave) { log(t.id, g, 'vrijgave ingetrokken', 'tracéplan', t.vrijgave, null, toelichting); t.vrijgave = undefined; }
-      if (naar === 'concept') {
-        // terug naar concept: de beoordelingen vervallen, overrides en aanpassingen blijven staan
-        wegvakken.vervang(t.id, wv.map((w) => ({ ...w, beoordeeld: undefined })));
-        knelpunten.vervang(t.id, kp.map((k) => ({ ...k, beoordeeld: undefined })));
-      }
-      traces.bewaar(t);
-      log(t.id, g, naar === 'vrijgegeven' ? 'vrijgegeven' : 'status gewijzigd', 'tracéplan', oud, naar === 'vrijgegeven' ? { status: naar, kenmerk: t.vrijgave!.kenmerk, beslistabelVersie: t.beslistabelVersie } : naar, toelichting);
-    });
-    return planVan(t.id);
-  });
-
-  /** Vrijgavekenmerk voor de export. Zonder vrijgave krijgt de export het watermerk CONCEPT. */
-  app.get<{ Params: { id: string } }>('/api/traces/:id/vrijgave', async (req, rep) => {
-    if (!eis(req, rep)) return;
-    const t = traces.een(req.params.id);
-    if (!t) return rep.code(404).send({ fout: 'Tracéplan niet gevonden.' });
-    const vrij = t.status === 'vrijgegeven' && Boolean(t.vrijgave);
-    return { vrijgegeven: vrij, kenmerk: vrij ? t.vrijgave!.kenmerk : null, watermerk: vrij ? null : 'CONCEPT', vrijgave: vrij ? t.vrijgave : null, beslistabelVersie: t.beslistabelVersie ?? null };
-  });
-
-  // ---------- Review per wegvak ----------
+  // ---------- Handmatige keuzes per wegvak ----------
   app.post('/api/traces/:id/wegvakken/:oid/override', async (req: Rq<{ type: Maatregeltype | null; toelichting: string }>, rep) => {
-    const o = open(req, rep, ['reviewer'], ['in review']);
+    const o = open(req, rep);
     if (!o) return;
     const w = wegvakken.een(req.params.oid!);
     if (!w) return rep.code(404).send({ fout: 'Wegvak niet gevonden.' });
@@ -194,30 +137,16 @@ export function registreerReview(app: FastifyInstance) {
     transactie(() => {
       const oud = geldendType(w);
       w.override = req.body.type ? { type: req.body.type, toelichting, ...wie(o.g) } : undefined;
-      w.beoordeeld = wie(o.g);
       wegvakken.bewaar(w);
       log(o.t.id, o.g, req.body.type ? 'maatregeltype overschreven' : 'override ingetrokken', `wegvak ${w.volgorde} (${Math.round(w.van)}-${Math.round(w.tot)} m)`, oud ? typeCode(oud) : 'handmatig beoordelen', req.body.type ? typeCode(req.body.type) : (w.classificatie.voorstel ? typeCode(w.classificatie.voorstel) : 'handmatig beoordelen'), toelichting);
       herleid(o.t);
     });
     return planVan(o.t.id);
   });
-  app.post('/api/traces/:id/wegvakken/:oid/beoordeeld', async (req: Rq, rep) => {
-    const o = open(req, rep, ['reviewer'], ['in review']);
-    if (!o) return;
-    const w = wegvakken.een(req.params.oid!);
-    if (!w) return rep.code(404).send({ fout: 'Wegvak niet gevonden.' });
-    if (moetHandmatig(w)) return rep.code(409).send({ fout: 'Dit wegvak staat op "handmatig beoordelen": kies eerst een maatregeltype met toelichting.' });
-    w.beoordeeld = wie(o.g);
-    wegvakken.bewaar(w);
-    log(o.t.id, o.g, 'beoordeeld', `wegvak ${w.volgorde} (${Math.round(w.van)}-${Math.round(w.tot)} m)`, null, typeCode(geldendType(w)!));
-    return planVan(o.t.id);
-  });
-
-  // ---------- Review per knelpunt ----------
+  // ---------- Aanpassingen per knelpunt ----------
   app.post('/api/traces/:id/knelpunten/:oid/aanpassing', async (req: Rq<{ symbolen: Symbool[]; maatregel: Maatregeltype | null; toelichting: string }>, rep) => {
-    const o = open(req, rep, ['reviewer', 'opsteller', 'beheerder'], ['concept', 'in review']);
+    const o = open(req, rep);
     if (!o) return;
-    if (o.t.status === 'in review' && !o.g.rollen.includes('reviewer')) return rep.code(403).send({ fout: 'Tijdens de review past alleen de reviewer een knelpunt aan.' });
     const k = knelpunten.een(req.params.oid!);
     if (!k) return rep.code(404).send({ fout: 'Knelpunt niet gevonden.' });
     const toelichting = String(req.body?.toelichting ?? '').trim();
@@ -229,7 +158,6 @@ export function registreerReview(app: FastifyInstance) {
       k.maatregel = req.body.maatregel;
       k.symbolen = req.body.symbolen;
       k.aangepast = { toelichting, ...wie(o.g) };
-      if (o.t.status === 'in review') k.beoordeeld = wie(o.g);
       knelpunten.bewaar(k);
       log(o.t.id, o.g, 'knelpunt aangepast', `${k.naam} (${Math.round(k.station)} m)`, oud, { maatregel: k.maatregel ? typeCode(k.maatregel) : null, symbolen: k.symbolen.length }, toelichting);
       fasen.vervang(o.t.id, faseer(o.t.verwerking?.lengte ?? 0, o.t.invoer, wegvakken.van(o.t.id), knelpunten.van(o.t.id)));
@@ -237,7 +165,7 @@ export function registreerReview(app: FastifyInstance) {
     return planVan(o.t.id);
   });
   app.post('/api/traces/:id/knelpunten/:oid/omleiding', async (req: Rq<{ advies: OmleidingAdvies | null; lijn: LngLat[] }>, rep) => {
-    const o = open(req, rep, ['reviewer', 'opsteller', 'beheerder'], ['concept', 'in review']);
+    const o = open(req, rep);
     if (!o) return;
     const k = knelpunten.een(req.params.oid!);
     if (!k) return rep.code(404).send({ fout: 'Knelpunt niet gevonden.' });
@@ -251,52 +179,27 @@ export function registreerReview(app: FastifyInstance) {
     });
     return planVan(o.t.id);
   });
-  app.post('/api/traces/:id/knelpunten/:oid/beoordeeld', async (req: Rq, rep) => {
-    const o = open(req, rep, ['reviewer'], ['in review']);
-    if (!o) return;
-    const k = knelpunten.een(req.params.oid!);
-    if (!k) return rep.code(404).send({ fout: 'Knelpunt niet gevonden.' });
-    k.beoordeeld = wie(o.g);
-    knelpunten.bewaar(k);
-    log(o.t.id, o.g, 'beoordeeld', `${k.naam} (${Math.round(k.station)} m)`);
-    return planVan(o.t.id);
+  // ---------- Naam en prijsindicatie ----------
+  app.get('/api/naam', async () => instelling('gebruiker', NAAM_STANDAARD));
+  app.put<{ Body: { naam: string } }>('/api/naam', async (req, rep) => {
+    const naam = String(req.body?.naam ?? '').trim();
+    if (!naam) return rep.code(400).send({ fout: 'Vul een naam in.' });
+    zetInstelling('gebruiker', { naam });
+    return { naam };
   });
-
-  // ---------- Reviewtijd ----------
-  app.post('/api/traces/:id/reviewtijd', async (req: Rq<{ soort: 'wegvak' | 'knelpunt'; onderwerpId: string; seconden: number }>, rep) => {
-    const o = open(req, rep, ['reviewer'], ['in review']);
-    if (!o) return;
-    const { soort, onderwerpId, seconden } = req.body ?? ({} as never);
-    if (!['wegvak', 'knelpunt'].includes(soort) || typeof seconden !== 'number' || !(seconden > 0)) return rep.code(400).send({ fout: 'Ongeldige tijdmelding.' });
-    const bestaat = soort === 'wegvak' ? wegvakken.een(onderwerpId) : knelpunten.een(onderwerpId);
-    if (!bestaat) return rep.code(404).send({ fout: 'Onderwerp niet gevonden.' });
-    // de webapp meldt per halve minuut; meer dan 2 minuten in één melding wordt afgekapt
-    telReviewtijd(o.t.id, soort, onderwerpId, o.g.id, Math.min(120, seconden));
-    return { ok: true };
-  });
-
-  // ---------- Prijsindicatie (alleen beheerder) ----------
-  app.get('/api/prijsinstelling', async (req, rep) => { if (eis(req, rep, 'beheerder')) return instelling<Prijsinstelling>('prijs', PRIJS_STANDAARD); });
+  app.get('/api/prijsinstelling', async () => instelling<Prijsinstelling>('prijs', PRIJS_STANDAARD));
   app.put<{ Body: Prijsinstelling }>('/api/prijsinstelling', async (req, rep) => {
-    if (!eis(req, rep, 'beheerder')) return;
     const p = { perKilometer: Number(req.body?.perKilometer), perKnelpunt: Number(req.body?.perKnelpunt) };
     if (!(p.perKilometer >= 0) || !(p.perKnelpunt >= 0)) return rep.code(400).send({ fout: 'Vul bedragen van 0 of hoger in.' });
     zetInstelling('prijs', p);
     return p;
   });
   app.get<{ Params: { id: string } }>('/api/traces/:id/prijs', async (req, rep) => {
-    if (!eis(req, rep, 'beheerder')) return;
     const t = traces.een(req.params.id);
     if (!t) return rep.code(404).send({ fout: 'Tracéplan niet gevonden.' });
     const p = instelling<Prijsinstelling>('prijs', PRIJS_STANDAARD);
-    const km = (t.verwerking?.lengte ?? 0) / 1000, wv = wegvakken.van(t.id), kp = knelpunten.van(t.id);
-    const tijd = reviewtijdVan(t.id);
-    const som = (s: string) => tijd.filter((x) => x.soort === s).reduce((a, x) => a + x.seconden, 0);
+    const km = (t.verwerking?.lengte ?? 0) / 1000, kp = knelpunten.van(t.id);
     const r2 = (x: number) => Math.round(x * 100) / 100;
-    return {
-      instelling: p, kilometers: r2(km), knelpunten: kp.length, bedragKm: r2(km * p.perKilometer), bedragKnelpunten: r2(kp.length * p.perKnelpunt), totaal: r2(km * p.perKilometer + kp.length * p.perKnelpunt),
-      reviewSeconden: { wegvakken: Math.round(som('wegvak')), knelpunten: Math.round(som('knelpunt')), perWegvak: wv.length ? Math.round(som('wegvak') / wv.length) : 0, perKnelpunt: kp.length ? Math.round(som('knelpunt') / kp.length) : 0 },
-      reviewtijd: tijd,
-    };
+    return { instelling: p, kilometers: r2(km), knelpunten: kp.length, bedragKm: r2(km * p.perKilometer), bedragKnelpunten: r2(kp.length * p.perKnelpunt), totaal: r2(km * p.perKilometer + kp.length * p.perKnelpunt) };
   });
 }

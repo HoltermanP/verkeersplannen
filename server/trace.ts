@@ -1,10 +1,10 @@
-// Routes voor tracéplannen. Alles achter de login; wie wat mag staat per route.
+// Routes voor tracéplannen.
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { lengteWGS } from '../src/core/geo';
 import { standaardInvoer, type KruisingMethode, type Trace, type TraceInvoer } from '../src/core/trace/types';
 import type { LngLat } from '../src/core/types';
-import { eis } from './auth';
+import { ik } from './ik';
 import { nu } from './db';
 import { auditVan, fasen, knelpunten, log, traces, transactie, wegvakken } from './tracedb';
 
@@ -38,18 +38,16 @@ export function planVan(id: string) {
 
 export function registreerTrace(app: FastifyInstance) {
   app.get('/api/traces', async (req, rep) => {
-    if (!eis(req, rep)) return;
-    return traces.alle().map((t) => ({ id: t.id, naam: t.naam, projectnummer: t.projectnummer, status: t.status, gewijzigd: t.gewijzigd, opsteller: t.opsteller.naam, lengte: t.lijn.length >= 2 ? Math.round(lengteWGS(t.lijn)) : 0, startdatum: t.invoer.startdatum }));
+    return traces.alle().map((t) => ({ id: t.id, naam: t.naam, projectnummer: t.projectnummer, gewijzigd: t.gewijzigd, opsteller: t.opsteller.naam, lengte: t.lijn.length >= 2 ? Math.round(lengteWGS(t.lijn)) : 0, startdatum: t.invoer.startdatum }));
   });
 
   app.post<{ Body: { naam: string; klantId?: string | null } }>('/api/traces', async (req, rep) => {
-    const g = eis(req, rep, 'opsteller', 'beheerder');
-    if (!g) return;
+    const g = ik();
     const naam = String(req.body?.naam ?? '').trim();
     if (!naam) return rep.code(400).send({ fout: 'Geef het tracéplan een naam.' });
     const jaar = new Date().getFullYear();
     const t: Trace = {
-      id: randomUUID(), naam, projectnummer: `TP${jaar}-${String(traces.alle().length + 1).padStart(3, '0')}`, klantId: req.body.klantId ?? null, status: 'concept',
+      id: randomUUID(), naam, projectnummer: `TP${jaar}-${String(traces.alle().length + 1).padStart(3, '0')}`, klantId: req.body.klantId ?? null,
       aangemaakt: nu(), gewijzigd: nu(), opsteller: { id: g.id, naam: g.naam }, lijn: [], invoer: standaardInvoer(), methodes: {},
     };
     traces.bewaar(t);
@@ -58,18 +56,15 @@ export function registreerTrace(app: FastifyInstance) {
   });
 
   app.get<{ Params: { id: string } }>('/api/traces/:id', async (req, rep) => {
-    if (!eis(req, rep)) return;
     return planVan(req.params.id) ?? rep.code(404).send({ fout: 'Tracéplan niet gevonden.' });
   });
 
-  // Wijzigen van naam, tracé, projectgegevens en methodes per kruising. Alleen in concept.
+  // Wijzigen van naam, tracé, projectgegevens en methodes per kruising.
   interface Wijziging { naam?: string; klantId?: string | null; lijn?: LngLat[]; bron?: Trace['bron']; invoer?: TraceInvoer; methodes?: Record<string, KruisingMethode> }
   app.put<{ Params: { id: string }; Body: Wijziging }>('/api/traces/:id', async (req, rep) => {
-    const g = eis(req, rep, 'opsteller', 'beheerder');
-    if (!g) return;
+    const g = ik();
     const t = traces.een(req.params.id);
     if (!t) return rep.code(404).send({ fout: 'Tracéplan niet gevonden.' });
-    if (t.status !== 'concept') return rep.code(409).send({ fout: `Het plan heeft status "${t.status}" en kan niet meer worden gewijzigd. Zet het eerst terug naar concept.` });
     const b = req.body ?? {};
     return transactie(() => {
       if (b.naam !== undefined && b.naam.trim() && b.naam !== t.naam) { log(t.id, g, 'gewijzigd', 'naam', t.naam, b.naam); t.naam = b.naam.trim(); }
@@ -105,8 +100,7 @@ export function registreerTrace(app: FastifyInstance) {
   });
 
   app.delete<{ Params: { id: string } }>('/api/traces/:id', async (req, rep) => {
-    const g = eis(req, rep, 'beheerder');
-    if (!g) return;
+    const g = ik();
     if (!traces.een(req.params.id)) return rep.code(404).send({ fout: 'Tracéplan niet gevonden.' });
     traces.archiveer(req.params.id);
     log(req.params.id, g, 'gearchiveerd', 'tracéplan');
@@ -114,7 +108,6 @@ export function registreerTrace(app: FastifyInstance) {
   });
 
   app.get<{ Params: { id: string } }>('/api/traces/:id/audit', async (req, rep) => {
-    if (!eis(req, rep)) return;
     return auditVan(req.params.id);
   });
 }
