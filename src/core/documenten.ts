@@ -53,6 +53,7 @@ export function toelichting(project: Project, plan: PlanUitwerking, fu: FaseUitw
     feiten: [
       ['Werk', `${w.naam}${project.intake.omschrijving.trim() ? ': ' + metPunt(project.intake.omschrijving) : ''}`],
       ...rij('Werkmethode', project.intake.werkmethode),
+      ...rij('Opmerkingen', project.intake.opmerkingen),
       ['Locatie', `${o.straatnaam.waarde || project.intake.adres || '-'}${o.woonplaats.waarde ? ', ' + o.woonplaats.waarde : ''}${o.gemeente.waarde.naam ? ` (gemeente ${o.gemeente.waarde.naam})` : ''}`],
       ['Wegbeheerder', `${WEGBEHEERDER_NAMEN[o.wegbeheerder.waarde.soort] ?? 'onbekend'} ${o.wegbeheerder.waarde.naam}`.trim()],
       ['Werkvak', `${Math.round(fu.werkvakLengte)} m lang, ${m(fu.fase.werkvakBreedte)} breed, in ${fu.fase.positie} (zijde ${fu.fase.zijde})`],
@@ -275,7 +276,7 @@ export function bewonersbriefInhoud(project: Project, plan: PlanUitwerking, fu: 
   gevolgen.push({ label: 'Met de auto', tekst: auto + (heeftOmleiding && (fu.keuze.auto === 'A5' || fu.keuze.auto === 'A6') ? ' De omleidingsroute staat op de kaart.' : '') });
   if (BRIEF_FIETS[fu.keuze.fiets]) gevolgen.push({ label: 'Met de fiets', tekst: BRIEF_FIETS[fu.keuze.fiets] });
   if (BRIEF_VOET[fu.keuze.voet]) gevolgen.push({ label: 'Te voet', tekst: BRIEF_VOET[fu.keuze.voet] });
-  if (fu.pakket.extra.some((e) => e.code === 'E1')) gevolgen.push({ label: 'Parkeren', tekst: 'Langs het werk geldt een tijdelijk parkeerverbod. Let op de borden en parkeer uw auto in deze periode ergens anders.' });
+  if (fu.pakket.extra.some((e) => e.code === 'E1') || fu.symbolen.some((x) => x.code === 'E1')) gevolgen.push({ label: 'Parkeren', tekst: 'Langs het werk geldt een tijdelijk parkeerverbod. Let op de borden en parkeer uw auto in deze periode ergens anders.' });
   if (project.intake.bereikbaarheid.geblokkeerdeInritten > 0) gevolgen.push({ label: 'Uw in- of uitrit', tekst: `Uw in- of uitrit kan tijdelijk geblokkeerd zijn${project.intake.bereikbaarheid.maxDuurBlokkadeUren ? `, maximaal ${project.intake.bereikbaarheid.maxDuurBlokkadeUren} uur achter elkaar` : ''}. De uitvoerder stemt dit vooraf met u af en legt waar nodig een rijplaat of loopplank neer.` });
   gevolgen.push({ label: 'Hulpdiensten', tekst: 'Brandweer, ambulance en politie kunnen u altijd bereiken.' });
 

@@ -1,4 +1,5 @@
 import { controleer, type Controle } from './controle';
+import { eindNaWerkdagen } from './kalender';
 import { lengteWGS, middenpunt } from './geo';
 import { genereerMaatregelen, type Maatregelpakket } from './maatregelen';
 import { vulSchattingenAan, legeOmgeving } from './omgeving';
@@ -81,7 +82,7 @@ export function werkFaseUit(fase: Fase, intake: Intake, projectOmgeving: Omgevin
     voet: fase.keuze.voet ?? pakket.keuze.voet,
   };
   const planning = planningstoets({
-    intake: { ...intake, startdatum: fase.van || intake.startdatum },
+    intake: { ...intake, startdatum: fase.van || intake.startdatum, duurWerkdagen: faseDuur(fase, intake) },
     omgeving,
     profiel: pw,
     werkInRijbaan: ruimte.werkInRijbaan,
@@ -97,4 +98,13 @@ export function werkFaseUit(fase: Fase, intake: Intake, projectOmgeving: Omgevin
   const faseMetSymbolen = { ...fase, symbolen };
   const controles = controleer({ fase: faseMetSymbolen, keuze, pakket, ruimte, omgeving, intake, klant, profiel, planning });
   return { fase: faseMetSymbolen, omgeving, profiel, werkvakLengte, ruimte, pakket, keuze, symbolen, materiaal: materiaalstaat(symbolen, fase, intake), controles, planning };
+}
+
+/** Werkdagen van een fase: van start tot einde fase als die is ingevuld, anders de duur uit de intake. */
+export function faseDuur(fase: Fase, intake: Intake): number {
+  const start = fase.van || intake.startdatum;
+  if (!fase.tot || fase.tot < start) return intake.duurWerkdagen;
+  let n = 1;
+  while (n < 400 && eindNaWerkdagen(start, n) < fase.tot) n++;
+  return eindNaWerkdagen(start, n) > fase.tot ? Math.max(1, n - 1) : n;
 }

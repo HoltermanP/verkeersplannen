@@ -26,7 +26,10 @@ export async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: 
   const style: StyleSpecification = {
     version: 8,
     sources: { o: { type: 'raster', tiles: [b.url], tileSize: 256, maxzoom: b.max } },
-    layers: [{ id: 'achtergrond', type: 'background', paint: { 'background-color': '#ffffff' } }, { id: 'o', type: 'raster', source: 'o', paint: { 'raster-saturation': ondergrond === 'luchtfoto' ? 0 : -0.3, 'raster-fade-duration': 0 } }],
+    layers: [{ id: 'achtergrond', type: 'background', paint: { 'background-color': '#ffffff' } }, { id: 'o', type: 'raster', source: 'o', paint: ondergrond === 'luchtfoto'
+      ? { 'raster-saturation': 0, 'raster-fade-duration': 0 }
+      // Kaartondergronden licht en grijs, zodat de maatregelen (rood, oranje, geel) eruit springen zoals op een gangbare WIU-tekening.
+      : { 'raster-saturation': -1, 'raster-opacity': ondergrond === 'grijs' ? 0.7 : 0.45, 'raster-fade-duration': 0 } }],
   };
   const m = new MLMap({ container: div, style, canvasContextAttributes: { preserveDrawingBuffer: true }, attributionControl: false, interactive: false, pixelRatio: extra.pixelRatio ?? 1, fadeDuration: 0 } as never);
   try {

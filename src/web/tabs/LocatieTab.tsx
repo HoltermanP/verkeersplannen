@@ -96,6 +96,7 @@ export function LocatieTab({ project, wijzig, plan, fase, setFase }: TabProps) {
               <Veld label="Zijde"><select value={f.zijde} onChange={(e) => zetFase({ zijde: e.target.value as Fase['zijde'] })}><option value="rechts">Rechts</option><option value="links">Links</option><option value="midden">Midden</option></select></Veld>
               <Veld label="Breedte werkvak (m)"><Getal waarde={f.werkvakBreedte} onChange={(n) => zetFase({ werkvakBreedte: n })} /></Veld>
               <Veld label="Start fase" hint="Leeg = startdatum intake"><input type="date" value={f.van ?? ''} onChange={(e) => zetFase({ van: e.target.value || undefined })} /></Veld>
+              <Veld label="Einde fase" hint="Leeg = duur uit intake"><input type="date" value={f.tot ?? ''} onChange={(e) => zetFase({ tot: e.target.value || undefined })} /></Veld>
             </div>
           </div>
         )}
