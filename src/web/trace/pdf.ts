@@ -3,10 +3,10 @@
 
 import { jsPDF } from 'jspdf';
 import {
-  aanloopMeldingen, afstandTekst, DOELGROEP_NAAM, geldendType, lengteWGS, moetHandmatig, naarDXF, principetypes, tekenbasis, typeCode,
-  type Knelpunt, type LngLat, type Symbool, type Wegvak,
+  aanloopMeldingen, afstandTekst, DOELGROEP_NAAM, geldendType, lengteWGS, maatTekst, maatvoering, moetHandmatig, naarDXF, principetypes, tekenbasis, typeCode,
+  type Knelpunt, type LngLat, type Maat, type Symbool, type Wegvak,
 } from '../../core';
-import { A3, kaartOpname, legenda, noordpijl, nummerPaginas, opmerkingenBlok, RAND, ruimOp, schaalbalk, tabel, tekenhoofd, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
+import { A3, dwarsprofielBlok, kaartOpname, legenda, noordpijl, nummerPaginas, opmerkingenBlok, RAND, ruimOp, schaalbalk, tabel, tekenhoofd, tekenMaatvoering, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
 import type { Plan } from './api';
 import { faseKleur } from './FaseringTab';
 import { codeVan, datumNL, HANDMATIG_KLEUR, kleurVan, KNELPUNT_KLEUR, KNELPUNT_NAAM, naamMaatregel, station, typeKleuren } from './gemeen';
@@ -54,6 +54,18 @@ function watermerk(doc: jsPDF, tekst: string) {
   }
 }
 
+function basisVan(k: Knelpunt, m: ReturnType<typeof maatregelVan>, plan: Plan) {
+  const w = plan.wegvakken.find((x) => x.id === k.wegvakId);
+  return w && m ? tekenbasis(w, plan.trace.invoer, k.werkvak, m, k.naam, k.aanloop) : null;
+}
+
+/** Breedtematen ter plaatse van een knelpunt: werkvak en wat er van de rijbaan overblijft. */
+function breedtes(k: Knelpunt, m: ReturnType<typeof maatregelVan>, plan: Plan): string[] {
+  const basis = basisVan(k, m, plan);
+  const sleuf = `Werkvak: ${maatTekst(lengteWGS(k.werkvak))} lang, ${maatTekst(plan.trace.invoer.sleufBreedte)} breed`;
+  return basis ? [sleuf, `Veiligheidsruimte: ${basis.ruimte.veiligheidsruimte} m`, `Rest rijbaan: ${basis.ruimte.restRijbaan} m (was ${basis.ruimte.rijbaan.origineel} m)`] : [sleuf];
+}
+
 export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {}): Promise<Blob> {
   const plan = deelpakket(plan0, opties.wegbeheerder);
   const { trace, wegvakken, knelpunten, fasen } = plan;
@@ -77,11 +89,12 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
   const lijnPts = wegvakken.flatMap((w) => w.lijn);
   const zichtbareKnelpunten = knelpunten.filter((k) => k.soort !== 'inrit');
 
-  async function kaartPagina(pts: LngLat[], ondergrond: 'brt' | 'bgt', lagen: Parameters<typeof kaartOpname>[2], extra: Parameters<typeof kaartOpname>[4], symbolen: Symbool[] = []) {
+  async function kaartPagina(pts: LngLat[], ondergrond: 'brt' | 'bgt', lagen: Parameters<typeof kaartOpname>[2], extra: Parameters<typeof kaartOpname>[4], symbolen: Symbool[] = [], maten?: { lijnen: Maat[]; kant: 1 | -1 }) {
     const kader = volKader;
     const op = await kaartOpname(pts, ondergrond, lagen, { w: Math.round(kader.w * 5), h: Math.round(kader.h * 5) }, extra);
     if (op.beeld) doc.addImage(op.beeld, 'JPEG', kader.x, kader.y, kader.w, kader.h);
-    if (symbolen.length) await tekenSymbolen(doc, symbolen, op, kader);
+    const vrijhouden = maten ? tekenMaatvoering(doc, maten.lijnen, op, kader, maten.kant) : [];
+    if (symbolen.length) await tekenSymbolen(doc, symbolen, op, kader, { vrijhouden });
     doc.setDrawColor(0); doc.setLineWidth(0.4); doc.rect(kader.x, kader.y, kader.w, kader.h);
     const mmPerMeter = kader.w / (op.px.w * op.mpp);
     noordpijl(doc, kader.x + kader.w - 12, kader.y + 16);
@@ -168,7 +181,8 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
       if (!basis) continue;
       doc.addPage('a3', 'landscape');
       const sym = basis.symbolen.filter((s) => !['WIU-OML', 'WIU-AFGESLOTEN'].includes(s.code ?? ''));
-      const { mmPerMeter } = await kaartPagina([...p.werkvak, ...sym.map((s) => s.positie)], 'bgt', { werkvakken: [{ lijn: p.werkvak, breedte: trace.invoer.sleufBreedte }], omleidingen: [] }, {}, basis.symbolen);
+      const { mmPerMeter } = await kaartPagina([...p.werkvak, ...sym.map((s) => s.positie)], 'bgt', { werkvakken: [{ lijn: p.werkvak, breedte: trace.invoer.sleufBreedte }], omleidingen: [] }, {}, basis.symbolen,
+        { lijnen: maatvoering(p.werkvak, basis.symbolen, p.aanloop), kant: trace.invoer.zijde === 'links' ? -1 : 1 });
       const r = basis.ruimte;
       const y = kolom(`Principe ${p.sleutel}`, [
         `Auto: ${p.type.auto} ${naamMaatregel(p.type.auto)}`,
@@ -180,9 +194,12 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
         `Rest rijbaan: ${r.restRijbaan} m (was ${r.rijbaan.origineel} m)`,
         'Ondergrond: BGT (PDOK)',
       ]);
-      await legenda(doc, basis.symbolen, lx, y, 92, volKader.y + volKader.h - 4);
+      const profielY = volKader.y + volKader.h - 32;
+      await legenda(doc, basis.symbolen, lx, y, 92, profielY - 4);
+      dwarsprofielBlok(doc, basis, lx, profielY, 90);
       opmerkingenBlok(doc, [
         `Voortschrijdend werkvak: het werkvak is maximaal ${trace.invoer.maxWerkvakLengte} m lang en schuift per werkdag ${trace.invoer.dagproductie} m op in de richting van het tracé. De afzetting en de bebording schuiven mee; de onderlinge afstanden op deze tekening blijven gelijk.`,
+        'Maatlijnen: afstanden in meters, gemeten langs de weg.',
         'Dit is een principetekening: de plaatsing geldt voor alle wegvakken met dit maatregeltype en deze snelheid. Bij kruisingen, rotondes, bushaltes en andere knelpunten geldt de detailtekening.',
         ...p.wegvakken.filter((w) => w.override).map((w) => `Wegvak ${w.volgorde}: type met de hand gekozen door ${w.override!.naam}. ${w.override!.toelichting}`),
         ...(p.wegvakken.some((w) => w.classificatie.plaatshouders.length) ? ['Het maatregeltype leunt voor een deel op regels in de beslistabel die nog niet zijn geverifieerd; zie de verantwoording.'] : []),
@@ -198,16 +215,21 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
       const sym = symbolenVan(k, plan0);
       const m = maatregelVan(k, plan0);
       const dichtbij = sym.filter((s) => !['WIU-OML', 'WIU-AFGESLOTEN'].includes(s.code ?? ''));
-      const { mmPerMeter } = await kaartPagina([...k.werkvak, k.positie, ...dichtbij.map((s) => s.positie)], 'bgt', { werkvakken: [{ lijn: k.werkvak, breedte: trace.invoer.sleufBreedte }], omleidingen: [] }, { maxZoom: 19.5, lijnen: [{ lijn: trace.lijn, kleur: '#c01c28', breedte: 2 }], punten: [{ positie: k.positie, kleur: KNELPUNT_KLEUR[k.soort] }] }, sym);
+      const { mmPerMeter } = await kaartPagina([...k.werkvak, k.positie, ...dichtbij.map((s) => s.positie)], 'bgt', { werkvakken: [{ lijn: k.werkvak, breedte: trace.invoer.sleufBreedte }], omleidingen: [] }, { maxZoom: 19.5, lijnen: [{ lijn: trace.lijn, kleur: '#c01c28', breedte: 2 }], punten: [{ positie: k.positie, kleur: KNELPUNT_KLEUR[k.soort] }] }, sym,
+        { lijnen: maatvoering(k.werkvak, sym, k.aanloop), kant: trace.invoer.zijde === 'links' ? -1 : 1 });
       const fase = plan0.fasen.find((f) => f.knelpunten.includes(k.id));
       const y = kolom(k.naam, [
         `${KNELPUNT_NAAM[k.soort]}, station ${station(k.station)} (werkvak ${station(k.van)} - ${station(k.tot)})`,
         ...(k.methode ? [`Methode: ${k.methode === 'open' ? 'open ontgraving' : 'boring'}`] : []),
         ...(m ? [`Auto: ${m.auto} ${naamMaatregel(m.auto)}`, `Fiets: ${m.fiets} ${naamMaatregel(m.fiets)}`, `Voet: ${m.voet} ${naamMaatregel(m.voet)}`] : ['Maatregel: nog handmatig te beoordelen']),
         ...(fase ? [`Uitvoering: fase ${fase.nummer}, week ${fase.week.slice(6)} (${datumNL(fase.van)} t/m ${datumNL(fase.tot)})`] : []),
+        ...breedtes(k, m, plan0),
         `Bron: ${k.bron}`,
       ]);
-      await legenda(doc, sym, lx, y, 92, volKader.y + volKader.h - 4);
+      const basis = basisVan(k, m, plan0);
+      const profielY = volKader.y + volKader.h - 32;
+      await legenda(doc, sym, lx, y, 92, basis ? profielY - 4 : volKader.y + volKader.h - 4);
+      if (basis) dwarsprofielBlok(doc, basis, lx, profielY, 90);
       opmerkingenBlok(doc, [
         k.toelichting,
         ...(k.aangepast ? [`Tekening aangepast door ${k.aangepast.naam} op ${datumNL(k.aangepast.op)}: ${k.aangepast.toelichting}`] : ['Plaatsing automatisch bepaald op basis van het maatregeltype van het wegvak.']),

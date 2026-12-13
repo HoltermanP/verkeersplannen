@@ -410,6 +410,7 @@ export function tekeningOpmerkingen(plan: PlanUitwerking, fu: FaseUitwerking): s
   const a = fu.keuze.auto;
   return [
     'Plaatsing volgens CROW 96b en de richtlijn van de wegbeheerder.',
+    'Maatlijnen: afstanden in meters, gemeten langs de weg; controleer de maten in het werk.',
     'Strijdige bestaande RVV-borden afdekken (afplakken of wegdraaien); strijdige bewegwijzering afdekken als het werk langer dan 24 uur duurt. Na afloop weer zichtbaar maken.',
     'Borden staan vergroot naast de weg; de stip aan de aanhaallijn is de plaats van het bord. Die plaats is indicatief, definitieve plaats in het werk bepalen. Geen borden aan lichtmasten.',
     'Verkeersborden retroreflecterend klasse III; geleidebakens 1,0 m hoog.',
