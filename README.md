@@ -6,7 +6,7 @@ Werkinstrument voor het voorbereiden en engineeren van tijdelijke verkeersmaatre
 
 De app is een lokale app voor eigen gebruik: hij draait op deze computer en is alleen vanaf deze computer te gebruiken.
 
-Dubbelklik in Finder op `Verkeersplannen.command`: de app wordt gebouwd, gestart en geopend in de browser. Sluit het Terminal-venster om te stoppen. Of met de hand (Node.js 22.13 of nieuwer, vanwege de ingebouwde SQLite):
+Dubbelklik in Finder op `Verkeersplannen.command`: de app wordt gebouwd, gestart en geopend op http://localhost:5183 (draait hij al, dan opent alleen de browser). Sluit het Terminal-venster om te stoppen. Of met de hand (Node.js 22.13 of nieuwer, vanwege de ingebouwde SQLite):
 
 ```bash
 npm install

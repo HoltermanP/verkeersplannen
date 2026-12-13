@@ -6,5 +6,10 @@ if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0
   echo "Node.js 22 of nieuwer is nodig (nvm install 22)."; read -r "?Druk op Enter om te sluiten."; exit 1
 fi
 [ -d node_modules ] || npm install
-(until curl -s -o /dev/null http://localhost:5173/api/gezondheid; do sleep 1; done; open http://localhost:5173) &
+# Poort 5183: 5173 is vaak al bezet door een andere ontwikkelserver.
+export PORT="${PORT:-5183}"
+if curl -s -f -o /dev/null "http://localhost:$PORT/api/gezondheid"; then
+  open "http://localhost:$PORT"; exit 0
+fi
+(until curl -s -f -o /dev/null "http://localhost:$PORT/api/gezondheid"; do sleep 1; done; open "http://localhost:$PORT") &
 npm start
