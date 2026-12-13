@@ -76,6 +76,7 @@ b.rood { color: var(--rood); } b.oranje { color: var(--oranje); } b.groen { colo
 .vinkjes { display: flex; flex-direction: column; gap: 4px; }
 .kaart-wrap { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--rand); background: #e8ecef; }
 .kaart { position: absolute; inset: 0; }
+.kaart-maten { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; overflow: hidden; }
 .kaart-ondergrond { position: absolute; top: 8px; left: 8px; display: flex; gap: 2px; z-index: 2; }
 .kaart-ondergrond button { padding: 3px 8px; font-size: 12px; background: rgba(255,255,255,.92); }
 .kaart-ondergrond button.actief { background: #1f2328; color: #fff; }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  aanloopMeldingen, afstandTekst, autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, geldendType, KNELPUNT_SOORTEN, knelpuntSymbolen, kruisingenVan, omleidingSleutel, SYMBOOL_NAMEN, symboolOmschrijving, tekenbasis, typeCode,
+  aanloopMeldingen, afstandTekst, autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, geldendType, KNELPUNT_SOORTEN, knelpuntSymbolen, kruisingenVan, maatvoering, omleidingSleutel, SYMBOOL_NAMEN, symboolOmschrijving, tekenbasis, typeCode,
   type Knelpunt, type KnelpuntSoort, type KruisingMethode, type Maatregeltype, type Symbool, type SymboolType,
 } from '../../core';
 import { Kaart, type KaartHandle } from '../Kaart';
@@ -183,6 +183,8 @@ function Detail({ k, plan, zetPlan, terug, volgende, kies }: { k: Knelpunt; plan
             omleidingen={routes.length ? routes.filter((r) => r.doelgroep !== 'vracht').map((r) => r.lijn) : k.omleidingLijn ? [k.omleidingLijn] : []}
             omleidingenVracht={routes.filter((r) => r.doelgroep === 'vracht').map((r) => r.lijn)}
             symbolen={symbolen}
+            maten={maatvoering(k.werkvak, symbolen, k.aanloop)}
+            maatKant={trace.invoer.zijde === 'links' ? -1 : 1}
             symbolenBewerkbaar
             geselecteerd={sel}
             plaatsen={plaatsen}

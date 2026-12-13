@@ -6,7 +6,7 @@ import {
   aanloopMeldingen, afstandTekst, DOELGROEP_NAAM, geldendType, lengteWGS, maatTekst, maatvoering, moetHandmatig, naarDXF, principetypes, tekenbasis, typeCode,
   type Knelpunt, type LngLat, type Maat, type Symbool, type Wegvak,
 } from '../../core';
-import { A3, dwarsprofielBlok, kaartOpname, legenda, noordpijl, nummerPaginas, opmerkingenBlok, RAND, ruimOp, schaalbalk, tabel, tekenhoofd, tekenMaatvoering, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
+import { A3, dwarsprofielBlok, kaartOpname, legenda, noordpijl, nummerPaginas, opmerkingenBlok, RAND, ruimOp, schaalbalk, tabel, tekenhoofd, maatOpmaakPdf, tekenMaatvoering, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
 import type { Plan } from './api';
 import { faseKleur } from './FaseringTab';
 import { codeVan, datumNL, HANDMATIG_KLEUR, kleurVan, KNELPUNT_KLEUR, KNELPUNT_NAAM, naamMaatregel, station, typeKleuren } from './gemeen';
@@ -93,8 +93,9 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
     const kader = volKader;
     const op = await kaartOpname(pts, ondergrond, lagen, { w: Math.round(kader.w * 5), h: Math.round(kader.h * 5) }, extra);
     if (op.beeld) doc.addImage(op.beeld, 'JPEG', kader.x, kader.y, kader.w, kader.h);
-    const vrijhouden = maten ? tekenMaatvoering(doc, maten.lijnen, op, kader, maten.kant) : [];
-    if (symbolen.length) await tekenSymbolen(doc, symbolen, op, kader, { vrijhouden });
+    const opmaak = maten ? maatOpmaakPdf(doc, maten.lijnen, symbolen, op, kader, maten.kant) : null;
+    if (symbolen.length) await tekenSymbolen(doc, symbolen, op, kader, { gereserveerd: opmaak?.vrij });
+    if (opmaak) tekenMaatvoering(doc, opmaak);
     doc.setDrawColor(0); doc.setLineWidth(0.4); doc.rect(kader.x, kader.y, kader.w, kader.h);
     const mmPerMeter = kader.w / (op.px.w * op.mpp);
     noordpijl(doc, kader.x + kader.w - 12, kader.y + 16);

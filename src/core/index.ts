@@ -1,6 +1,7 @@
 export * from './types';
 export * from './geo';
 export * from './maatvoering';
+export * from './maatlayout';
 export * from './kalender';
 export * from './werktypes';
 export * from './omgeving';

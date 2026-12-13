@@ -1,8 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { LngLatBounds, Map as MLMap, Marker, NavigationControl, ScaleControl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Lijn, naarWGS, OMLEIDING_KLEUR, type LngLat, type PuntObject, type Symbool, type SymboolType } from '../core';
+import { Lijn, maakMaatOpmaak, naarWGS, OMLEIDING_KLEUR, type LngLat, type Maat, type P2, type PuntObject, type Symbool, type SymboolType } from '../core';
 import { ONDERGRONDEN, type Ondergrond } from './pdok';
+import { maatSvg } from './maatsvg';
 import { symboolSvg } from './symboolgrafiek';
 
 export interface WerkvakLaag { id: string; naam: string; lijn: LngLat[]; breedte: number; actief: boolean }
@@ -14,6 +15,9 @@ export interface KaartProps {
   /** Aparte omleiding voor vrachtverkeer, gestreept over de gewone route getekend. */
   omleidingenVracht?: LngLat[][];
   symbolen?: Symbool[];
+  /** Maatketting over de tekening; kant 1 = rechts van de tekenrichting. */
+  maten?: Maat[];
+  maatKant?: 1 | -1;
   geselecteerd?: string | null;
   punten?: PuntObject[];
   gebieden?: { id: string; naam: string; polygoon: LngLat[] }[];
@@ -73,6 +77,8 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
   const [geladen, setGeladen] = useState(false);
   const [ondergrond, setOndergrond] = useState<Ondergrond>('brt');
   const [tekenPunten, setTekenPunten] = useState<LngLat[]>([]);
+  const [toonMaten, setToonMaten] = useState(true);
+  const maatLaag = useRef<SVGSVGElement>(null);
   const markers = useRef(new Map<string, { m: Marker; sleutel: string }>());
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -226,6 +232,27 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
     zet('tekenen-punten', tp.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })));
   }, [geladen, props.werkvakken, props.omleidingen, props.omleidingenVracht, props.punten, props.gebieden, props.lijnen, props.markeringen, tekenPunten, props.tekenen]);
 
+  // Maatketting: opnieuw opmaken bij elke kaartbeweging, want de opmaak is in schermpixels
+  useEffect(() => {
+    const m = kaart.current, svg = maatLaag.current;
+    if (!m || !geladen || !svg) return;
+    const teken = () => {
+      // ver uitgezoomd is de ketting niet leesbaar: dan niet tonen
+      if (!toonMaten || !props.maten?.length || m.getZoom() < 16.5) { svg.innerHTML = ''; return; }
+      const px = (p: LngLat): P2 => { const q = m.project(p); return [q.x, q.y]; };
+      const meet = document.createElement('canvas').getContext('2d')!;
+      meet.font = `700 11px ${getComputedStyle(svg).fontFamily}`;
+      svg.innerHTML = maatSvg(maakMaatOpmaak(props.maten.map((x) => ({ ...x, lijn: x.lijn.map(px) })), {
+        u: 3.6, kant: props.maatKant ?? 1, tekstBreedte: (t) => meet.measureText(t).width,
+        mijd: (props.symbolen ?? []).filter((s) => s.type !== 'tekst').map((s) => px(s.positie)),
+      }));
+    };
+    teken();
+    m.on('move', teken);
+    m.on('resize', teken);
+    return () => { m.off('move', teken); m.off('resize', teken); };
+  }, [geladen, toonMaten, props.maten, props.maatKant, props.symbolen]);
+
   // Symbolen als markers
   useEffect(() => {
     const m = kaart.current;
@@ -259,10 +286,12 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
   return (
     <div className="kaart-wrap" style={{ height: props.hoogte ?? 520 }}>
       <div ref={div} className="kaart" />
+      <svg ref={maatLaag} className="kaart-maten" aria-label="Maatvoering" />
       <div className="kaart-ondergrond">
         {(Object.keys(ONDERGRONDEN) as Ondergrond[]).map((o) => (
           <button key={o} className={o === ondergrond ? 'actief' : ''} onClick={() => setOndergrond(o)}>{ONDERGRONDEN[o].naam}</button>
         ))}
+        {props.maten && <button className={toonMaten ? 'actief' : ''} style={{ marginLeft: 8 }} aria-pressed={toonMaten} onClick={() => setToonMaten((x) => !x)}>Maatvoering</button>}
       </div>
       {props.tekenen && (
         <div className="kaart-teken">

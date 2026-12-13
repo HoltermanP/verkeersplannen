@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react';
-import { autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, afstandTekst, lengteWGS, OMLEIDING_KLEUR, omleidingLijnen, routeNummer, SYMBOOL_NAMEN, symboolOmschrijving, type Symbool, type SymboolType } from '../../core';
+import { autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, afstandTekst, lengteWGS, maatvoering, OMLEIDING_KLEUR, omleidingLijnen, routeNummer, SYMBOOL_NAMEN, symboolOmschrijving, type Symbool, type SymboolType } from '../../core';
 import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
 import type { TabProps } from '../paginas/ProjectPagina';
 import { symboolSvg } from '../symboolgrafiek';
@@ -89,6 +89,8 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase, omleiding }:
             omleidingen={lijnen.alle}
             omleidingenVracht={lijnen.vracht}
             symbolen={fu.symbolen}
+            maten={maatvoering(f.werkvak, fu.symbolen, f.aanloop)}
+            maatKant={f.zijde === 'links' ? -1 : 1}
             symbolenBewerkbaar
             geselecteerd={geselecteerd}
             plaatsen={plaatsen}

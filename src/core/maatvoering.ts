@@ -8,7 +8,7 @@ export interface Maat {
   /** Meetlijn langs de weg, van het ene meetpunt naar het andere. */
   lijn: LngLat[];
   meter: number;
-  soort: 'werkvak' | 'afstand';
+  soort: 'werkvak' | 'afstand' | 'totaal';
 }
 
 /** Borden die langs het werkvak of op een route staan en dus niet in de maatketting van de nadering horen. */
@@ -65,6 +65,7 @@ export function maatvoering(werkvak: LngLat[], symbolen: Symbool[], aanloop?: Aa
 
   const uit: Maat[] = [{ lijn: deel(lijn, begin, eind), meter: eind - begin, soort: 'werkvak' }];
   // ketting vanaf het werkvak naar buiten, aan beide kanten
+  const uiterste = [begin, eind];
   for (const [rand, richting] of [[begin, -1], [eind, 1]] as const) {
     let vorige: number = rand;
     for (const s of stations.filter((x) => (x - rand) * richting > SAMEN).sort((a, b) => (a - b) * richting)) {
@@ -73,7 +74,10 @@ export function maatvoering(werkvak: LngLat[], symbolen: Symbool[], aanloop?: Aa
       uit.push({ lijn: deel(lijn, van, tot), meter: tot - van, soort: 'afstand' });
       vorige = s;
     }
+    uiterste[richting === 1 ? 1 : 0] = vorige;
   }
+  // totaalmaat van het eerste tot het laatste meetpunt, als de ketting uit meer dan het werkvak bestaat
+  if (uit.length > 1) uit.push({ lijn: deel(lijn, uiterste[0], uiterste[1]), meter: uiterste[1] - uiterste[0], soort: 'totaal' });
   return uit;
 }
 

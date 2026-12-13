@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { Map as MLMap, LngLatBounds, type StyleSpecification } from 'maplibre-gl';
 import {
-  maatTekst, maatvoering, type Maat,
+  maakMaatOpmaak, maatvoering, type Maat, type MaatOpmaak,
   aanvraaggegevens, afstandTekst, bbox, datumKort, periodeTekst, BORDEN, OMLEIDING_BORDCODES, routeNummer, bewonersbriefInhoud, OMLEIDING_KLEUR, omleidingLijnen, routeRegel, checklistUitvoering, Lijn, maatregel, maatvoeringLangs, middenpunt, naarWGS, PROFIEL_LABELS, stakeholders, symboolOmschrijving,
   tekeningOpmerkingen, toelichting, toetsPlaneisen, werktype, type FaseUitwerking, type Klant, type LngLat, type PlanUitwerking, type Project, type Sectie, type Symbool,
 } from '../core';
@@ -200,13 +200,17 @@ export function opmerkingenBlok(doc: jsPDF, regels: string[], x: number, y: numb
 }
 
 /** Straatnaam op de kaart bij het werkvak (BGT heeft zelf geen straatnamen). */
-export function straatnaamLabel(doc: jsPDF, naam: string, punt: LngLat, op: Opname, kader: { x: number; y: number; w: number; h: number }) {
+export function straatnaamLabel(doc: jsPDF, naam: string, punt: LngLat, op: Opname, kader: { x: number; y: number; w: number; h: number }, mijd: Vak[] = []) {
   if (!naam) return;
   const [px, py] = op.project(punt);
-  const x = kader.x + (px * kader.w) / op.px.w, y = kader.y + (py * kader.h) / op.px.h - 9;
-  if (x < kader.x + 10 || y < kader.y + 6 || x > kader.x + kader.w - 10 || y > kader.y + kader.h - 6) return;
+  const x0 = kader.x + (px * kader.w) / op.px.w, y0 = kader.y + (py * kader.h) / op.px.h;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
   const tw = doc.getTextWidth(naam);
+  // boven het werkvak; ligt daar al iets (maatvoering, borden), dan eronder of verder opzij
+  const plaatsen = [[0, -9], [0, 12], [-18, -4], [-tw / 2 - 14, 6], [0, -18], [0, 20]].map(([dx, dy]) => [x0 + dx, y0 + dy]);
+  const vrij = plaatsen.find(([x, y]) => !mijd.some((v) => raakt(v, { x: x - tw / 2 - 1.2, y: y - 3.2, w: tw + 2.4, h: 4.4 })));
+  const [x, y] = vrij ?? plaatsen[0];
+  if (x < kader.x + 10 || y < kader.y + 6 || x > kader.x + kader.w - 10 || y > kader.y + kader.h - 6) return;
   doc.setFillColor(255, 255, 255); doc.setDrawColor(120); doc.setLineWidth(0.15);
   doc.rect(x - tw / 2 - 1.2, y - 3.2, tw + 2.4, 4.4, 'FD');
   doc.text(naam, x, y, { align: 'center' });
@@ -241,7 +245,7 @@ const BORD_MM = 0.25;
  * Teken de symbolen. Afzetmateriaal staat op zijn plaats; borden en tekstnotities staan vergroot naast de weg
  * met een aanhaallijn naar de plaats van het bord, zodat ze leesbaar blijven en elkaar niet overlappen.
  */
-export async function tekenSymbolen(doc: jsPDF, symbolen: Symbool[], op: Opname, kader: Vak, opties: { lijnen?: LngLat[][]; gereserveerd?: Vak[]; vrijhouden?: [number, number][] } = {}) {
+export async function tekenSymbolen(doc: jsPDF, symbolen: Symbool[], op: Opname, kader: Vak, opties: { lijnen?: LngLat[][]; gereserveerd?: Vak[] } = {}) {
   const sx = kader.w / op.px.w, sy = kader.h / op.px.h;
   const naarMm = (p: LngLat): [number, number] => { const [px, py] = op.project(p); return [kader.x + px * sx, kader.y + py * sy]; };
   const volgorde: Record<string, number> = { afzethek: 0, barrier: 0, schrikhek: 1, baken: 2, rijplaat: 1, loopplank: 1, flitslicht: 3, verkeerslicht: 4, verkeersregelaar: 4, pijlwagen: 4, keet: 1 };
@@ -256,7 +260,7 @@ export async function tekenSymbolen(doc: jsPDF, symbolen: Symbool[], op: Opname,
   }
 
   // obstakels waar geen bord overheen mag vallen: plaatsen van symbolen, werkvak en route
-  const obstakels: [number, number][] = [...zichtbaar.map((z) => z.p), ...(opties.vrijhouden ?? [])];
+  const obstakels: [number, number][] = zichtbaar.map((z) => z.p);
   for (const l of opties.lijnen ?? []) {
     const q = l.map(naarMm);
     for (let i = 1; i < q.length; i++) {
@@ -302,55 +306,50 @@ export async function tekenSymbolen(doc: jsPDF, symbolen: Symbool[], op: Opname,
     if (codeTekst) { doc.setFontSize(4.5); doc.setTextColor(40); doc.text(codeTekst, vak.x + w / 2, vak.y + h + 1.7, { align: 'center' }); doc.setTextColor(0); }
   }
   doc.setDrawColor(0);
+  return vakken;
 }
 
 
-/**
- * Maatlijnen evenwijdig aan het werkvak, op een vaste afstand op papier naast de lijn (kant 1 = rechts van de
- * tekenrichting). Geeft de getekende punten terug, zodat borden er niet overheen worden gezet.
- */
-export function tekenMaatvoering(doc: jsPDF, maten: Maat[], op: Opname, kader: Vak, kant: 1 | -1 = 1): [number, number][] {
+/** Bereid de maatketting voor op papier: borden blijven uit de vrije vlakken, tekenen gebeurt na de borden. */
+export function maatOpmaakPdf(doc: jsPDF, maten: Maat[], symbolen: Symbool[], op: Opname, kader: Vak, kant: 1 | -1 = 1): MaatOpmaak {
   const sx = kader.w / op.px.w, sy = kader.h / op.px.h;
   const naarMm = (p: LngLat): [number, number] => { const [px, py] = op.project(p); return [kader.x + px * sx, kader.y + py * sy]; };
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(7);
+  const opmaak = maakMaatOpmaak(maten.map((m) => ({ ...m, lijn: m.lijn.map(naarMm) })), {
+    u: 1, kant, tekstBreedte: (t) => doc.getTextWidth(t),
+    mijd: symbolen.filter((s) => s.type !== 'tekst').map((s) => naarMm(s.positie)),
+  });
+  doc.setFont('helvetica', 'normal');
   const binnen = ([x, y]: [number, number]) => x > kader.x + 1 && y > kader.y + 1 && x < kader.x + kader.w - 1 && y < kader.y + kader.h - 1;
-  const AFSTAND = 6;
-  const vrij: [number, number][] = [];
-  doc.setDrawColor(0, 60, 150); doc.setTextColor(0, 60, 150); doc.setFont('helvetica', 'bold'); doc.setFontSize(6.5);
-  for (const m of maten) {
-    const q = m.lijn.map(naarMm);
-    if (q.some((p) => !binnen(p))) continue;
-    // elk punt loodrecht op de lijn verschuiven (op papier loopt y naar beneden: rechts is (-dy, dx))
-    const o = q.map((p, i): [number, number] => {
-      const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)];
-      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      return [p[0] - ((b[1] - a[1]) / l) * AFSTAND * kant, p[1] + ((b[0] - a[0]) / l) * AFSTAND * kant];
-    });
-    doc.setLineWidth(0.1);
-    for (const i of [0, q.length - 1]) doc.line(q[i][0], q[i][1], o[i][0] + (o[i][0] - q[i][0]) * 0.2, o[i][1] + (o[i][1] - q[i][1]) * 0.2);
-    doc.setLineWidth(0.2);
-    for (let i = 1; i < o.length; i++) {
-      doc.line(o[i - 1][0], o[i - 1][1], o[i][0], o[i][1]);
-      const n = Math.max(1, Math.ceil(Math.hypot(o[i][0] - o[i - 1][0], o[i][1] - o[i - 1][1]) / 2.5));
-      for (let k = 0; k <= n; k++) vrij.push([o[i - 1][0] + ((o[i][0] - o[i - 1][0]) * k) / n, o[i - 1][1] + ((o[i][1] - o[i - 1][1]) * k) / n]);
-    }
-    // maatstreepjes onder 45 graden op de uiteinden
-    doc.setLineWidth(0.35);
-    for (const [x, y] of [o[0], o[o.length - 1]]) doc.line(x - 0.8, y + 0.8, x + 0.8, y - 0.8);
-    // tekst in het midden, leesbaar van links naar rechts
-    const i = Math.max(1, Math.floor(o.length / 2));
-    let dx = o[i][0] - o[i - 1][0], dy = o[i][1] - o[i - 1][1];
-    const l = Math.hypot(dx, dy) || 1;
-    dx /= l; dy /= l;
-    if (dx < 0 || (dx === 0 && dy > 0)) { dx = -dx; dy = -dy; }
-    const mx = (o[i - 1][0] + o[i][0]) / 2, my = (o[i - 1][1] + o[i][1]) / 2;
-    const tekst = m.soort === 'werkvak' ? `werkvak ${maatTekst(m.meter)}` : maatTekst(m.meter);
-    const w = doc.getTextWidth(tekst);
-    const tx = mx - (dx * w) / 2 + dy * 1, ty = my - (dy * w) / 2 - dx * 1;
-    doc.text(tekst, tx, ty, { angle: (-Math.atan2(dy, dx) * 180) / Math.PI });
-    vrij.push([tx + (dx * w) / 2, ty + (dy * w) / 2]);
+  return { ...opmaak, tekeningen: opmaak.tekeningen.filter((t) => t.lijn.every(binnen) && binnen([t.label.x, t.label.y])) };
+}
+
+export function tekenMaatvoering(doc: jsPDF, { tekeningen }: MaatOpmaak) {
+  const kleur = [11, 46, 89] as const;
+  type Pad = [number, number][];
+  const pad = (pts: Pad) => { for (let i = 1; i < pts.length; i++) doc.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]); };
+  const lijnen = (t: (typeof tekeningen)[number]) => { t.hulplijnen.forEach(pad); pad(t.lijn); if (t.verwijzing) pad(t.verwijzing); };
+  doc.setLineCap('round');
+  // eerst een witte rand, zodat de lijnen ook op donkere ondergrond of luchtfoto zichtbaar zijn
+  doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.7); tekeningen.forEach(lijnen);
+  doc.setDrawColor(...kleur); doc.setLineWidth(0.18); tekeningen.forEach(lijnen);
+  doc.setFillColor(...kleur);
+  for (const t of tekeningen) for (const [a, b, c] of t.pijlen) doc.triangle(a[0], a[1], b[0], b[1], c[0], c[1], 'F');
+  // de getallen als laatste, elk op een eigen wit vlak
+  for (const { label: l, soort } of tekeningen) {
+    const c = Math.cos(l.hoek), s = Math.sin(l.hoek);
+    const hoek = (dx: number, dy: number): [number, number] => [l.x + dx * c - dy * s, l.y + dx * s + dy * c];
+    const [p1, p2, p3, p4] = [hoek(-l.w / 2, -l.h / 2), hoek(l.w / 2, -l.h / 2), hoek(l.w / 2, l.h / 2), hoek(-l.w / 2, l.h / 2)];
+    doc.setFillColor(255, 255, 255);
+    doc.triangle(...p1, ...p2, ...p3, 'F'); doc.triangle(...p1, ...p3, ...p4, 'F');
+    doc.setLineWidth(soort === 'werkvak' ? 0.22 : 0.1); doc.setDrawColor(...kleur);
+    pad([p1, p2, p3, p4, p1]);
+    doc.setFont('helvetica', soort === 'afstand' ? 'normal' : 'bold'); doc.setFontSize(7); doc.setTextColor(...kleur);
+    const w = doc.getTextWidth(l.tekst);
+    const [tx, ty] = hoek(-w / 2, 0.9);
+    doc.text(l.tekst, tx, ty, { angle: (-l.hoek * 180) / Math.PI });
   }
-  doc.setDrawColor(0); doc.setTextColor(0); doc.setFont('helvetica', 'normal');
-  return vrij;
+  doc.setLineCap('butt'); doc.setDrawColor(0); doc.setTextColor(0); doc.setFillColor(0, 0, 0); doc.setFont('helvetica', 'normal');
 }
 
 export async function legenda(doc: jsPDF, symbolen: Symbool[], x: number, y: number, breedte: number, maxY = Infinity, opties: { omleiding?: boolean } = {}): Promise<number> {
@@ -632,9 +631,10 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       const pts = [...f.fase.werkvak, ...symbolenBinnen.map((s) => s.positie)];
       const op = await kaartOpname(pts, opties.ondergrond, { werkvakken: [{ lijn: f.fase.werkvak, breedte: f.fase.werkvakBreedte }], omleidingen: [] }, { w: Math.round(kader.w * 5), h: Math.round(kader.h * 5) }, { mmPerPx: 0.2, padding: 130 });
       if (op.beeld) doc.addImage(op.beeld, 'JPEG', kader.x, kader.y, kader.w, kader.h);
-      const vrijhouden = tekenMaatvoering(doc, maatvoering(f.fase.werkvak, f.symbolen, f.fase.aanloop), op, kader, f.fase.zijde === 'links' ? -1 : 1);
-      await tekenSymbolen(doc, f.symbolen, op, kader, { vrijhouden, lijnen: [f.fase.werkvak], gereserveerd: [{ x: kader.x + kader.w - 19, y: kader.y + 2, w: 14, h: 20 }, { x: kader.x + 2, y: kader.y + kader.h - 12, w: 62, h: 11 }] });
-      straatnaamLabel(doc, f.omgeving.straatnaam.waarde, middenpunt(f.fase.werkvak), op, kader);
+      const maten = maatOpmaakPdf(doc, maatvoering(f.fase.werkvak, f.symbolen, f.fase.aanloop), f.symbolen, op, kader, f.fase.zijde === 'links' ? -1 : 1);
+      const bezet = await tekenSymbolen(doc, f.symbolen, op, kader, { lijnen: [f.fase.werkvak], gereserveerd: [...maten.vrij, { x: kader.x + kader.w - 19, y: kader.y + 2, w: 14, h: 20 }, { x: kader.x + 2, y: kader.y + kader.h - 12, w: 62, h: 11 }] });
+      tekenMaatvoering(doc, maten);
+      straatnaamLabel(doc, f.omgeving.straatnaam.waarde, middenpunt(f.fase.werkvak), op, kader, bezet);
       doc.setLineWidth(0.4); doc.rect(kader.x, kader.y, kader.w, kader.h);
       const mmPerMeter = kader.w / (op.px.w * op.mpp);
       noordpijl(doc, kader.x + kader.w - 12, kader.y + 16);
