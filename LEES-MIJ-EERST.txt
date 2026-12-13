@@ -1,0 +1,21 @@
+Verkeersplannen lokaal testen
+=============================
+
+1. Pak de zip uit, bijvoorbeeld in Documenten.
+2. Starten:
+   - Mac:     dubbelklik op Verkeersplannen.command
+   - Windows: dubbelklik op Start-Windows.bat
+3. De app opent in je browser op http://localhost:5183
+   De eerste keer duurt het een paar minuten (Node.js en andere onderdelen worden
+   automatisch gedownload; je hoeft zelf niets te installeren).
+4. Stoppen: sluit het zwarte venster.
+
+Blokkeert je computer het bestand?
+- Mac: klik op Gereed, ga naar Systeeminstellingen > Privacy en beveiliging
+  en klik onderaan op "Open toch".
+- Windows: klik op "Meer informatie" en dan op "Toch uitvoeren".
+
+Je hebt internet nodig voor de kaarten en de open data.
+Je begint met een lege database. Wat je invoert, blijft op je eigen computer
+(map "data" in de uitgepakte map).
+Voor Tracéplannen maak je bij het eerste gebruik zelf een beheerder aan.
