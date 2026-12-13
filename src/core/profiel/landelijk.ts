@@ -1,4 +1,4 @@
-import { CROW96B, CROW96B_EDITIE, snelheidsKlasse, veiligheidsruimteZijdelings, type CrowBreedte } from '../crow96b';
+import { bijCrowWijziging, CROW96B, CROW96B_EDITIE, snelheidsKlasse, veiligheidsruimteZijdelings, type CrowBreedte } from '../crow96b';
 import type { ProfielLaagData, ProfielRegels } from './types';
 
 /**
@@ -19,6 +19,9 @@ function uitCrow<K extends CrowBreedte>(k: K) {
 const basis = { titel: 'Landelijke basis verkeersplannen-app (veilige standaardwaarde)' };
 const brandweer = { titel: 'Brandweer Nederland, Handreiking Bluswatervoorziening en Bereikbaarheid 2019, hoofdstuk 4', url: 'https://repository.officiele-overheidspublicaties.nl/externebijlagen/exb-2020-68458/1/bijlage/exb-2020-68458.pdf' };
 const babw = { titel: 'BABW art. 34 t/m 37', url: 'https://wetten.overheid.nl/BWBR0004826' };
+
+const CROW_BREEDTES: CrowBreedte[] = ['voetgangerMinBreedte', 'voetgangerDraaicirkel', 'hellingbaanVanafHoogteverschilCm', 'fietserMinBreedteEenrichting', 'fietserMinBreedteTweerichting', 'rijbaanMinTweerichting', 'rijbaanMinTweerichtingBus', 'rijbaanMinEenStrook'];
+bijCrowWijziging(() => { for (const k of CROW_BREEDTES) Object.assign(LANDELIJKE_BASIS[k], uitCrow(k)); });
 
 export const LANDELIJKE_BASIS: { [K in keyof ProfielRegels]: { waarde: ProfielRegels[K]; bron: { titel: string; url?: string }; notitie?: string } } = {
   aanvraagtermijnBuitenRijbaanDagen: { waarde: 14, bron: basis, notitie: 'Aanname: 2 weken, gangbaar bij gemeenten.' },

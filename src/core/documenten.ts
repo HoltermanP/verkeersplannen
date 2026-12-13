@@ -33,7 +33,7 @@ const WERKTIJD_KORT: Record<string, string> = { dag: 'overdag', nacht: 'avond en
 
 /** Toelichting per fase: kort, maar met alles wat wegbeheerders in de toelichting of aanvraag eisen (zie planeisen.ts). */
 export function toelichting(project: Project, plan: PlanUitwerking, fu: FaseUitwerking, klant: Klant | null = null): Sectie[] {
-  const o = plan.omgeving;
+  const o = fu.omgeving;
   const r = fu.ruimte;
   const w = werktype(project.intake.werktypeId);
   const pw = waarden(plan.profiel);
@@ -161,10 +161,17 @@ export function toelichting(project: Project, plan: PlanUitwerking, fu: FaseUitw
 /** Beschrijving van de omleiding voor de toelichting: routes, afweging voor vrachtverkeer en uitgangspunten. */
 export function omleidingAlineas(fase: Fase): string[] {
   const a = fase.omleidingAdvies;
-  if (!a) return [`De omleidingsroute is met de hand getekend, lengte ca. ${afstandTekst(lengteWGS(fase.omleiding))}. Vrije hoogte en breedte, gewichtsbeperkingen en andere werken op de route zijn door de opsteller te controleren.`];
+  const rt = fase.routeToets;
+  const toets = rt ? [
+    ...rt.bevindingen.map((x) => `Toets van de route: ${x.tekst}`),
+    ...(rt.bevindingen.length ? [] : ['Toets van de route: geen openbaar vervoer, hulpdienstpost of werk van anderen aan de route gevonden (OpenStreetMap en NDW).']),
+    ...(rt.nietGetoetst.length ? [`Niet getoetst: ${rt.nietGetoetst.join('; ')}.`] : []),
+  ] : [];
+  if (!a) return [`De omleidingsroute is met de hand getekend, lengte ca. ${afstandTekst(lengteWGS(fase.omleiding))}. ${rt ? 'Vrije hoogte en breedte op de route zijn door de opsteller te controleren.' : 'Vrije hoogte en breedte, gewichtsbeperkingen en andere werken op de route zijn door de opsteller te controleren.'}`, ...toets];
   return [
     ...a.routes.map((r) => `${routeRegel(r)} ${r.beslispunten} beslispunten met omleidingsborden.`),
     a.vrachtReden,
+    ...toets,
     ...[...new Set(a.routes.flatMap((r) => r.aandacht))].map((x) => `Aandachtspunt: ${x}`),
     ...a.waarschuwingen,
     ...a.uitgangspunten,
@@ -175,7 +182,7 @@ export function omleidingAlineas(fase: Fase): string[] {
 export interface Stakeholder { partij: string; reden: string; wanneer: string }
 
 export function stakeholders(plan: PlanUitwerking, fu: FaseUitwerking, klant: Klant | null): Stakeholder[] {
-  const o = plan.omgeving;
+  const o = fu.omgeving;
   const pw = waarden(plan.profiel);
   const l: Stakeholder[] = [
     { partij: `Wegbeheerder: ${o.wegbeheerder.waarde.naam || o.gemeente.waarde.naam || 'onbekend'}`, reden: 'Toestemming/melding verkeersmaatregel', wanneer: `${fu.planning.aanvraagtermijnDagen} dagen vooraf via ${pw.loket.naam}` },
@@ -250,7 +257,7 @@ export interface BriefInhoud {
 }
 
 export function bewonersbriefInhoud(project: Project, plan: PlanUitwerking, fu: FaseUitwerking, klant: Klant | null, vandaag?: string): BriefInhoud {
-  const o = plan.omgeving;
+  const o = fu.omgeving;
   const w = werktype(project.intake.werktypeId);
   const bedrijf = klant?.bedrijf || '[uitvoerder]';
   const straat = o.straatnaam.waarde || project.intake.adres || 'De straat';
@@ -384,7 +391,7 @@ export function checklistUitvoering(fu: FaseUitwerking): string[] {
 
 /** Maatvoering in langsrichting voor op de tekening: lengtes en afstanden van borden tot het werkvak. */
 export function maatvoeringLangs(plan: PlanUitwerking, fu: FaseUitwerking): string[] {
-  const k = snelheidsKlasse(plan.omgeving.maxSnelheid.waarde);
+  const k = snelheidsKlasse(fu.omgeving.maxSnelheid.waarde);
   const codes = new Set(fu.symbolen.filter((x) => x.type === 'bord').map((x) => x.code));
   const d = k.voorwaarschuwingAfstand.waarde;
   const out = [`Lengte werkvak: ${Math.round(fu.werkvakLengte)} m`];

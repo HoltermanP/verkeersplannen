@@ -133,3 +133,16 @@ details summary { cursor: pointer; color: var(--zacht); margin: 6px 0; }
 .drie-bron { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.82); font-size: 11px; padding: 3px 8px; z-index: 2; }
 details.prullenbak { margin-top: 18px; }
 details.prullenbak table.lijst { opacity: .85; }
+
+a.knop { display: inline-block; border: 1px solid var(--rand); background: var(--wit); border-radius: 6px; padding: 6px 12px; color: var(--tekst); text-decoration: none; }
+a.knop:hover { background: #eef0f3; }
+.status.geleverd { background: #e3f0d8; }
+.aandacht-lijst { margin: 4px 0 0; padding-left: 18px; }
+.aandacht-lijst li { margin: 2px 0; }
+.filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+table.lijst th.sorteer { cursor: pointer; user-select: none; }
+table.crow input { width: 100%; } table.crow input.kort { width: 80px; } table.crow tr.getoetst td { background: #f3faf5; }
+table.crow td:nth-child(4) { min-width: 190px; } table.crow td:nth-child(1) { min-width: 200px; }
+
+tr.klikbaar { cursor: pointer; }
+tr.klikbaar:hover td { background: rgba(0, 0, 0, 0.03); }

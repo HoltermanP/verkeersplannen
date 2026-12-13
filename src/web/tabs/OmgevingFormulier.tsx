@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { legeOmgeving, type Bronwaarde, type Omgeving, type Wegprofiel } from '../../core';
+import { GEMEENTE_OP_CODE, GEMEENTEN, legeOmgeving, normaliseerProvincie, type Bronwaarde, type Omgeving, type Wegprofiel } from '../../core';
 import { BronLabel, Getal } from '../ui';
 
 type Sleutel = keyof Omgeving;
+
+const GEMEENTEN_OP_NAAM = [...GEMEENTEN].sort((a, b) => a.naam.replace(/^'s-/, '').localeCompare(b.naam.replace(/^'s-/, ''), 'nl'));
 
 export function OmgevingFormulier({ omgeving, onChange }: { omgeving: Omgeving | null; onChange: (o: Omgeving) => void }) {
   const o = omgeving ?? legeOmgeving();
@@ -23,7 +25,11 @@ export function OmgevingFormulier({ omgeving, onChange }: { omgeving: Omgeving |
     <div>
       <table className="omgeving">
         <tbody>
-          {rij('Gemeente', o.gemeente, <span className="rij"><input value={o.gemeente.waarde.naam} onChange={(e) => zet('gemeente', { ...o.gemeente.waarde, naam: e.target.value })} /><input className="kort" title="CBS-gemeentecode" value={o.gemeente.waarde.code} onChange={(e) => zet('gemeente', { ...o.gemeente.waarde, code: e.target.value })} /></span>)}
+          {rij('Gemeente', o.gemeente, <select value={o.gemeente.waarde.code} onChange={(e) => { const g = GEMEENTE_OP_CODE[e.target.value]; onChange({ ...o, gemeente: h(g ? { code: g.code, naam: g.naam } : { code: '', naam: '' }), provincie: g ? h(normaliseerProvincie(g.provincie) ?? g.provincie) : o.provincie }); }}>
+            <option value="">Kies een gemeente</option>
+            {o.gemeente.waarde.code && !GEMEENTE_OP_CODE[o.gemeente.waarde.code] && <option value={o.gemeente.waarde.code}>{o.gemeente.waarde.naam || o.gemeente.waarde.code}</option>}
+            {GEMEENTEN_OP_NAAM.map((g) => <option key={g.code} value={g.code}>{g.naam}</option>)}
+          </select>)}
           {rij('Provincie', o.provincie, <input value={o.provincie.waarde} onChange={(e) => zet('provincie', e.target.value)} />)}
           {rij('Straat', o.straatnaam, <input value={o.straatnaam.waarde} onChange={(e) => zet('straatnaam', e.target.value)} />)}
           {rij('Woonplaats', o.woonplaats, <input value={o.woonplaats.waarde} onChange={(e) => zet('woonplaats', e.target.value)} />)}

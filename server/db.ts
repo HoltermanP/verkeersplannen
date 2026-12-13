@@ -15,6 +15,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS gebied_profielen (id TEXT PRIMARY KEY, gemeentecode TEXT NOT NULL, data TEXT NOT NULL, gewijzigd TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS instellingen (sleutel TEXT PRIMARY KEY, data TEXT NOT NULL, gewijzigd TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS facturen (id TEXT PRIMARY KEY, nummer TEXT NOT NULL UNIQUE, project_id TEXT NOT NULL, data TEXT NOT NULL, gewijzigd TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS project_versies (project_id TEXT NOT NULL, nummer INTEGER NOT NULL, data TEXT NOT NULL, vastgelegd TEXT NOT NULL, PRIMARY KEY (project_id, nummer));
   CREATE TABLE IF NOT EXISTS project_historie (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL, data TEXT NOT NULL, opgeslagen TEXT NOT NULL);
 `);
 

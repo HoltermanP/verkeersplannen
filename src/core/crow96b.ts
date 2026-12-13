@@ -148,19 +148,49 @@ export function snelheidsKlasse(snelheid: number): SnelheidsKlasse {
   return CROW96B.snelheidsklassen.find((k) => snelheid <= k.totEnMet) ?? CROW96B.snelheidsklassen[CROW96B.snelheidsklassen.length - 1];
 }
 
-/** Platte lijst van alle regels, voor overzicht en controle. */
-export function crowRegels(): { sleutel: string; waarde: unknown; bron: string; status: CrowStatus; notitie?: string }[] {
-  const out: { sleutel: string; waarde: unknown; bron: string; status: CrowStatus; notitie?: string }[] = [];
+/** Alle waarden van de regelset met hun sleutel; de verwijzing wijst naar de waarde in CROW96B zelf. */
+function crowVelden(): { sleutel: string; ref: CrowWaarde<unknown> }[] {
+  const out: { sleutel: string; ref: CrowWaarde<unknown> }[] = [];
   for (const k of CROW96B.snelheidsklassen) {
     const label = k.totEnMet === Infinity ? '>80 km/u' : `≤${k.totEnMet} km/u`;
     for (const veld of ['veiligheidsruimteZijdelings', 'voorwaarschuwingAfstand', 'bakenAfstandLangs', 'bakenAfstandInvoeging', 'taperLengte'] as const) {
-      out.push({ sleutel: `snelheid ${label}: ${veld}`, ...k[veld] });
+      out.push({ sleutel: `snelheid ${label}: ${veld}`, ref: k[veld] });
     }
   }
-  for (const [k, v] of Object.entries(CROW96B.breedtes)) out.push({ sleutel: `breedte: ${k}`, ...v });
-  for (const [k, v] of Object.entries(CROW96B.wisselstrook)) out.push({ sleutel: `wisselstrook: ${k}`, ...v });
-  for (const [k, v] of Object.entries(CROW96B.maatregelnummers)) out.push({ sleutel: `maatregelnummer ${k}`, ...v });
+  for (const [k, v] of Object.entries(CROW96B.breedtes)) out.push({ sleutel: `breedte: ${k}`, ref: v });
+  for (const [k, v] of Object.entries(CROW96B.wisselstrook)) out.push({ sleutel: `wisselstrook: ${k}`, ref: v });
+  for (const [k, v] of Object.entries(CROW96B.maatregelnummers)) out.push({ sleutel: `maatregelnummer ${k}`, ref: v });
   return out;
+}
+
+export interface CrowRegel { sleutel: string; waarde: unknown; bron: string; status: CrowStatus; notitie?: string }
+
+/** Platte lijst van alle regels, voor overzicht en controle. */
+export function crowRegels(): CrowRegel[] {
+  return crowVelden().map(({ sleutel, ref }) => ({ sleutel, ...ref }));
+}
+
+/** Waarden zoals ze in de code staan, vóór eigen invulling. */
+const STANDAARD = new Map(crowVelden().map(({ sleutel, ref }) => [sleutel, { ...ref }]));
+export const crowStandaard = (): CrowRegel[] => [...STANDAARD].map(([sleutel, v]) => ({ sleutel, ...v }));
+
+/** Eigen invulling per regel, bijvoorbeeld na toetsing aan de publicatie. Wordt buiten de code bewaard (database). */
+export type CrowInvulling = Record<string, { waarde: unknown; bron: string; status: CrowStatus; notitie?: string }>;
+
+const luisteraars: (() => void)[] = [];
+/** Voor onderdelen die waarden uit de regelset bij het laden overnemen: opnieuw overnemen na een wijziging. */
+export const bijCrowWijziging = (f: () => void) => { luisteraars.push(f); };
+
+/** Zet de regelset op de standaard en leg daar de eigen invulling overheen. Een getal blijft een getal; onbekende sleutels vervallen. */
+export function pasCrowToe(invulling: CrowInvulling | null | undefined): void {
+  for (const { sleutel, ref } of crowVelden()) {
+    const std = STANDAARD.get(sleutel)!;
+    const eigen = invulling?.[sleutel];
+    const getal = typeof std.waarde === 'number';
+    const geldig = eigen && (getal ? typeof eigen.waarde === 'number' && isFinite(eigen.waarde) && eigen.waarde >= 0 : eigen.waarde === null || typeof eigen.waarde === 'string');
+    Object.assign(ref, geldig ? { waarde: eigen.waarde, bron: eigen.bron || std.bron, status: eigen.status, notitie: eigen.notitie ?? std.notitie } : std);
+  }
+  for (const f of luisteraars) f();
 }
 
 export function crowStatusTelling() {

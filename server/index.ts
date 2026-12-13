@@ -10,7 +10,8 @@ import { registreerTrace } from './trace';
 import { registreerReview } from './review';
 import { isExtern, isPubliek } from './toegang';
 import { klantPubliek, linkVerlopen, schoneIntake, schoonWerkvak } from './intake';
-import { BACKUP_MAP, laatsteBackup, planBackups } from './backup';
+import { BACKUP_MAP, backups, laatsteBackup, maakBackup, planBackups, zetBackupTerug } from './backup';
+import { ndwIndex, zoekWerken } from './ndw';
 
 const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
 const klanten = tabel<Klant>('klanten');
@@ -22,6 +23,13 @@ app.addHook('onRequest', async (req, rep) => {
 });
 
 app.get('/api/gezondheid', async () => ({ ok: true, database: DB_PAD, backupMap: BACKUP_MAP, laatsteBackup: laatsteBackup() }));
+
+// ---------- Back-ups ----------
+app.get('/api/backups', async () => ({ map: BACKUP_MAP, backups: backups() }));
+app.post('/api/backups', async (_req, rep) => (maakBackup(true) ? { ok: true } : rep.code(409).send({ fout: 'Er is deze minuut al een back-up gemaakt, of de back-upmap is niet beschrijfbaar.' })));
+app.post<{ Params: { bestand: string } }>('/api/backups/:bestand/herstel', async (req, rep) => {
+  try { return { ok: true, ...zetBackupTerug(req.params.bestand) }; } catch (e) { return rep.code(400).send({ fout: `Terugzetten mislukt: ${(e as Error).message} Er is niets gewijzigd.` }); }
+});
 
 // ---------- Klanten ----------
 app.get('/api/klanten', async () => klanten.alle());
@@ -63,6 +71,18 @@ app.get<{ Params: { id: string } }>('/api/projecten/:id/historie', async (req) =
 app.get<{ Params: { id: string; hid: string } }>('/api/projecten/:id/historie/:hid', async (req, rep) => {
   const r = db.prepare('SELECT data FROM project_historie WHERE project_id = ? AND id = ?').get(req.params.id, Number(req.params.hid)) as { data: string } | undefined;
   return r ? JSON.parse(r.data) : rep.code(404).send({ fout: 'Versie niet gevonden' });
+});
+
+// Stand van het plan bij het afsluiten van een versie: basis voor de wijzigingslijst van de volgende versie.
+app.get<{ Params: { id: string; nummer: string } }>('/api/projecten/:id/versies/:nummer', async (req, rep) => {
+  const r = db.prepare('SELECT data FROM project_versies WHERE project_id = ? AND nummer = ?').get(req.params.id, Number(req.params.nummer)) as { data: string } | undefined;
+  return r ? JSON.parse(r.data) : rep.code(404).send({ fout: 'Van deze versie is geen stand vastgelegd.' });
+});
+app.put<{ Params: { id: string; nummer: string }; Body: Project }>('/api/projecten/:id/versies/:nummer', async (req, rep) => {
+  const nummer = Number(req.params.nummer);
+  if (!projecten.een(req.params.id) || !Number.isInteger(nummer) || nummer < 1) return rep.code(404).send({ fout: 'Project niet gevonden' });
+  db.prepare('INSERT INTO project_versies (project_id, nummer, data, vastgelegd) VALUES (?, ?, ?, ?) ON CONFLICT(project_id, nummer) DO UPDATE SET data = excluded.data, vastgelegd = excluded.vastgelegd').run(req.params.id, nummer, JSON.stringify(req.body), nu());
+  return { ok: true };
 });
 
 // ---------- Klantintake via link ----------
@@ -152,6 +172,17 @@ app.put<{ Body: Instellingen }>('/api/instellingen', async (req) => {
   return req.body;
 });
 
+// ---------- Eigen invulling van de CROW 96b-regelset ----------
+// Staat in de database en niet in de code: de waarden uit de publicatie vallen onder de CROW-licentie.
+app.get('/api/crow', async () => {
+  const r = db.prepare("SELECT data FROM instellingen WHERE sleutel = 'crow96b'").get() as { data: string } | undefined;
+  return r ? JSON.parse(r.data) : {};
+});
+app.put<{ Body: Record<string, unknown> }>('/api/crow', async (req) => {
+  db.prepare("INSERT INTO instellingen (sleutel, data, gewijzigd) VALUES ('crow96b', ?, ?) ON CONFLICT(sleutel) DO UPDATE SET data = excluded.data, gewijzigd = excluded.gewijzigd").run(JSON.stringify(req.body ?? {}), nu());
+  return req.body ?? {};
+});
+
 // ---------- Facturen ----------
 // Facturen krijgen een doorlopend nummer per jaar en worden niet verwijderd (bewaarplicht).
 // Een concept mag opnieuw worden opgesteld; na verzending ligt de inhoud vast en wijzigt alleen de status.
@@ -238,6 +269,19 @@ app.post<{ Body: { query: string } }>('/api/osm', async (req, rep) => {
     return data;
   } catch {
     return rep.code(502).send({ fout: `OpenStreetMap (Overpass) niet bereikbaar: ${fouten.join('; ')}. Probeer het later opnieuw of vul snelheid, OV en scholen handmatig in.` });
+  }
+});
+
+// ---------- Werk en evenementen van anderen (NDW) ----------
+app.post<{ Body: { lijnen: LngLat[][]; straal?: number } }>('/api/werken', async (req, rep) => {
+  const lijnen = Array.isArray(req.body?.lijnen) ? req.body.lijnen.filter((l) => Array.isArray(l) && l.length && l.length <= 5000) : [];
+  if (!lijnen.length) return rep.code(400).send({ fout: 'Geen lijn opgegeven' });
+  const straal = Math.min(2000, Math.max(10, Number(req.body.straal) || 500));
+  try {
+    const idx = await ndwIndex();
+    return { stand: idx.stand || idx.opgehaald, werken: zoekWerken(idx.situaties, lijnen, straal, new Date().toISOString().slice(0, 10)) };
+  } catch (e) {
+    return rep.code(502).send({ fout: `De planningsfeed van NDW is niet bereikbaar: ${(e as Error).message}. Voer bekende werken van anderen handmatig in.` });
   }
 });
 

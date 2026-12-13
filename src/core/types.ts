@@ -107,11 +107,17 @@ export interface PuntObject {
   bron: string;
 }
 
+export interface GemeenteRef { code: string; naam: string; provincie?: string }
+/** Gemeente met de lengte werkvak (m) die erin ligt. */
+export interface GemeenteAandeel extends GemeenteRef { lengte: number }
+
 export interface Omgeving {
   gescandOp?: string;
   /** Kenmerk van de lijn waarlangs de scan het wegprofiel heeft gemeten (zie aanloopSleutel). */
   gescandVoor?: string;
   gemeente: Bronwaarde<{ code: string; naam: string }>;
+  /** Alle gemeenten waarin een werkvak ligt, volgens de gemeentegrenzen; de eerste is de gemeente van het project. */
+  gemeenten?: GemeenteAandeel[];
   provincie: Bronwaarde<string>;
   straatnaam: Bronwaarde<string>;
   woonplaats: Bronwaarde<string>;
@@ -132,8 +138,55 @@ export interface Omgeving {
   gevoeligeObjecten: PuntObject[];
   adressenInWerkvak: number;
   andereWerken: string[];
+  /** Werkzaamheden en evenementen van anderen in de buurt, uit de open planningsfeed van NDW (Melvin). */
+  werkenNdw?: AnderWerk[];
+  /** Tijdstip waarop de NDW-feed voor deze locatie is geraadpleegd. */
+  werkenNdwOp?: string;
   evenementen: Evenement[];
   waarschuwingen: string[];
+}
+
+/** Werk of evenement van een andere partij, zoals gemeld bij NDW. */
+export interface AnderWerk {
+  id: string;
+  soort: 'werk' | 'evenement';
+  omschrijving: string;
+  /** Meldende partij, meestal de wegbeheerder. */
+  bron: string;
+  van: string; // ISO date
+  tot: string;
+  /** Meter tot het werkvak of de omleidingsroute. */
+  afstand: number;
+  afsluiting: boolean;
+  positie: LngLat;
+  /** Niet het werk zelf maar de omleidingsroute ervan loopt hier langs. */
+  viaOmleiding?: boolean;
+}
+
+/** Afwijkende wegsituatie van één fase (ligt in een andere straat dan de rest van het project). */
+export interface FaseOmgeving {
+  /** Kenmerk van het werkvak waarlangs is gemeten (zie aanloopSleutel). */
+  gescandVoor: string;
+  straatnaam: Bronwaarde<string>;
+  maxSnelheid: Bronwaarde<number>;
+  profiel: Wegprofiel;
+}
+
+export interface RouteBevinding {
+  soort: 'ander werk' | 'evenement' | 'openbaar vervoer' | 'hulpdienst' | 'zorg' | 'school' | 'beperking';
+  tekst: string;
+  ernst: 'waarschuwing' | 'info';
+  positie?: LngLat;
+}
+
+/** Toets van de omleidingsroute op bereikbaarheid en op werk van anderen. */
+export interface RouteToets {
+  /** Kenmerk van de route waarop is getoetst. */
+  sleutel: string;
+  getoetstOp: string;
+  bevindingen: RouteBevinding[];
+  /** Onderdelen die niet konden worden nagegaan (bron niet bereikbaar). */
+  nietGetoetst: string[];
 }
 
 export interface Evenement {
@@ -200,6 +253,14 @@ export interface Fase {
   omleidingRichting?: 'heen' | 'terug';
   /** Routenummer of -letter op de omleidingsborden; leeg = voorstel van de app. */
   omleidingNummer?: string;
+  /** Eigen wegprofiel, straat en snelheid als de fase in een andere straat ligt; leeg = gegevens van het project. */
+  eigen?: FaseOmgeving;
+  /** Gemeente waarin het werkvak van deze fase ligt, als dat een andere is dan die van het project. */
+  gemeente?: GemeenteRef;
+  /** Kenmerk van het werkvak waarlangs de laatste scan deze fase heeft gemeten. */
+  gemetenVoor?: string;
+  /** Uitkomst van de toets van de omleidingsroute. */
+  routeToets?: RouteToets;
 }
 
 export interface Omleidingsroute {
@@ -233,9 +294,20 @@ export interface ProjectVersie {
   nummer: number;
   datum: string;
   omschrijving: string;
+  /** Wat er ten opzichte van de vorige versie is gewijzigd; vastgelegd zodra de volgende versie begint. */
+  wijzigingen?: string[];
 }
 
-export type ProjectStatus = 'intake' | 'in uitwerking' | 'ter controle' | 'ingediend' | 'goedgekeurd' | 'afgekeurd' | 'uitgevoerd';
+/** Levering aan de klant en, als dat wordt bijgehouden, het vervolg bij de wegbeheerder. */
+export interface Levering {
+  geleverdOp?: string; // ISO date
+  /** De klant dient in principe zelf in. */
+  indiener?: 'klant' | 'wij';
+  ingediendOp?: string;
+  besluitOp?: string;
+}
+
+export type ProjectStatus = 'intake' | 'in uitwerking' | 'ter controle' | 'geleverd' | 'ingediend' | 'goedgekeurd' | 'afgekeurd' | 'uitgevoerd';
 
 export interface Project {
   id: string;
@@ -251,6 +323,9 @@ export interface Project {
   fasen: Fase[];
   versies: ProjectVersie[];
   reactieWegbeheerder?: string;
+  levering?: Levering;
+  /** Sjabloon: dient als uitgangspunt voor nieuwe projecten en staat niet in het overzicht. */
+  sjabloon?: boolean;
   uren?: number;
   /** Keuzes voor de factuur (klasse, toeslagen); leeg = voorstel volgen. */
   facturatie?: import('./tarieven').Facturatie;

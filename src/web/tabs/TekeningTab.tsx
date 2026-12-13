@@ -98,7 +98,7 @@ export function TekeningTab({ project, wijzig, plan, fase, setFase, omleiding }:
             onPlaats={(pos) => {
               if (!plaatsen) return;
               const label = plaatsen.type === 'tekst' ? prompt('Tekst bij de aanhaallijn, bijvoorbeeld: invalidenplek vrijhouden') ?? 'tekst' : plaatsen.code === 'A1' ? 'Bord RVV A1: 30 km/u' : undefined;
-              const straat = plan.omgeving.straatnaam.waarde || 'Weg';
+              const straat = (plan.fasen[fase]?.omgeving ?? plan.omgeving).straatnaam.waarde || 'Weg';
               const inhoud: Partial<Symbool> = plaatsen.code === 'WIU-ROUTE' ? { nummer: routeNummer(f), pijl: 'rechtdoor' }
                 : plaatsen.code === 'WIU-TEKST' ? { nummer: routeNummer(f), tekst: `${straat}\ndicht\nvolg` }
                   : plaatsen.code === 'WIU-EINDE' ? { nummer: routeNummer(f) } : {};

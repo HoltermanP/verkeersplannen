@@ -77,6 +77,16 @@ function toetsPeriode(start: string, eind: string, inv: PlanningInvoer): Conflic
   for (const e of o.evenementen) {
     if (overlapt(start, eind, e.van, e.tot)) c.push({ soort: 'evenement', ernst: 'waarschuwing', van: e.van, tot: e.tot, omschrijving: `Evenement "${e.naam}" (${e.van} t/m ${e.tot}) valt in de periode.` });
   }
+  // werk en evenementen van anderen (NDW): dichtbij weegt als waarschuwing, verder weg als informatie
+  for (const w of o.werkenNdw ?? []) {
+    if (!overlapt(start, eind, w.van, w.tot)) continue;
+    const nl = (d: string) => (d.startsWith('9999') ? 'onbepaald' : d.split('-').reverse().join('-'));
+    const waar = w.viaOmleiding ? 'de omleiding ervan loopt langs het werkvak' : `op ${w.afstand} m`;
+    c.push({
+      soort: w.soort === 'evenement' ? 'evenement' : 'ander werk', ernst: w.afstand <= 150 || w.viaOmleiding ? 'waarschuwing' : 'info', van: w.van, tot: w.tot,
+      omschrijving: `${w.soort === 'evenement' ? 'Evenement' : 'Werk van een andere partij'} in dezelfde periode, ${waar}: ${w.omschrijving || 'geen omschrijving'} (${nl(w.van)} t/m ${nl(w.tot)}${w.bron ? ', ' + w.bron : ''})${w.afsluiting ? '; afsluiting gemeld' : ''}. Bron: NDW.`,
+    });
+  }
   // schoolvakanties
   if (o.scholen.some((s) => s.afstand <= 300)) {
     const { regio } = schoolRegio(o.provincie.waarde, o.gemeente.waarde.naam);

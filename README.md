@@ -19,8 +19,11 @@ npm run controle   # typecheck en tests
 
 - Alles staat in `data/verkeersplannen.db` (pad aan te passen met `VP_DATABASE`). De database staat niet in git.
 - **Back-up**: bij het starten en daarna dagelijks maakt de server een kopie in `data/backups/`; de laatste 30 blijven staan. Die map staat op dezelfde schijf. Zet `VP_BACKUP_DIR` op een map in iCloud Drive of op een andere schijf om ook tegen schijfverlies beschermd te zijn. De laatste back-up staat onderaan het projectenoverzicht.
+- **Back-up terugzetten**: onderaan het projectenoverzicht staan alle kopieën met een knop *Terugzetten*, en een knop om direct een extra kopie te maken. Terugzetten vervangt de hele database door die kopie. De stand van dat moment wordt eerst bewaard als `voor-herstel-...db` in dezelfde map (wordt niet automatisch opgeruimd), zodat het terugzetten zelf ook terug te draaien is.
 - **Prullenbak**: een verwijderd project of een verwijderde klant gaat naar de prullenbak (onderaan Projecten en Klanten) en is daar terug te zetten. Een klant die nog aan een project hangt, kan niet weg.
-- **Tussenversies**: per project één per kwartier, de laatste 200.
+- **Tussenversies**: per project één per kwartier, de laatste 200. Per tussenversie is te zien wat er sindsdien is gewijzigd.
+- **Werk van anderen**: de planningsfeed van NDW (ca. 13 MB) wordt hooguit twee keer per dag opgehaald en als index bewaard in `data/cache/`.
+- **CROW 96b**: wat je op de pagina *CROW 96b* invult, staat alleen in de database en niet in de code.
 - **Twee tabbladen**: opslaan vanaf een verouderde stand wordt geweigerd met een melding, zodat het ene tabblad het andere niet overschrijft.
 
 ## Toegang
@@ -31,12 +34,14 @@ De login met rollen geldt alleen voor de tracéplannen (reviewflow).
 
 ## Werkstroom in de app
 
-1. **Intake** per type werk (sjablonen), zelf of door de klant via een link.
-2. **Locatie en omgeving**: werkvak tekenen per fase, automatische scan via PDOK (Locatieserver, NWB, BGT, BAG) en OpenStreetMap (snelheid, OV, scholen, zorg, hulpdiensten). Elke waarde heeft een bron: open data, geschat of handmatig.
+1. **Intake** per type werk, zelf of door de klant via een link. Een nieuw project kan ook starten vanuit een eigen sjabloon; op de projectpagina maak je met *Kopie maken* een kopie van hetzelfde werk (met locatie en tekening), een nieuw project voor ander werk (intake en klant, zonder locatie) of een sjabloon.
+2. **Locatie en omgeving**: werkvak tekenen per fase, automatische scan via PDOK (Locatieserver, NWB, BGT, BAG), OpenStreetMap (snelheid, OV, scholen, zorg, hulpdiensten) en NDW (werk en evenementen van anderen binnen 500 m). Elke waarde heeft een bron: open data, geschat of handmatig. Het project volgt de eerste fase; een fase langs een andere weg krijgt bij de scan een eigen wegprofiel, straat en snelheid, en wordt daarmee doorgerekend.
 3. **Ruimte en maatregel**: dwarsprofiel uit de BGT, resterende breedte per strook, maatregelkeuze voor auto (A0-A6), fiets (F0-F4) en voetganger (V0-V3) met onderbouwing en alternatieven.
-4. **Planning**: aanvraagtermijn, werkbare uren, spits, decemberstop, feestdagen, schoolvakanties per regio, evenementen, vorst, verkeersbesluit (> 4 maanden), voorstellen voor tijdvakken.
-5. **Tekening en controle**: automatische plaatsing van borden (RVV-codes), bakens, hekken, verkeerslichten; slepen, toevoegen; de omleiding wordt automatisch bepaald en ingetekend (zie hieronder) en kan met de hand worden overschreven; live regelcontrole en materiaalstaat. Met de knop *3D-weergave* zie je de maatregel in de echte omgeving (zie hieronder).
-6. **Output**: PDF-set (voorblad, bestaande situatie, A3-maatregeltekening per fase, omleidingstekening, toelichting, toets aan eisen, planning, stakeholders, materiaallijst, checklist, aanvraaggegevens), bewonersbrief als opgemaakte PDF met locatiekaart (werkvak, afsluiting, omleiding), DXF in RD, aanvraaggegevens als JSON. Versies en automatische tussenversies.
+4. **Planning**: aanvraagtermijn, werkbare uren, spits, decemberstop, feestdagen, schoolvakanties per regio, evenementen, werk van anderen in dezelfde periode, vorst, verkeersbesluit (> 4 maanden), voorstellen voor tijdvakken.
+5. **Tekening en controle**: automatische plaatsing van borden (RVV-codes), bakens, hekken, verkeerslichten; slepen, toevoegen; de omleiding wordt automatisch bepaald en ingetekend (zie hieronder) en kan met de hand worden overschreven; live regelcontrole en materiaalstaat. De omleidingsroute wordt getoetst op openbaar vervoer, hulpdiensten en zorg aan de route en op werk van anderen in dezelfde periode. Met de knop *3D-weergave* zie je de maatregel in de echte omgeving (zie hieronder).
+6. **Output en levering**: PDF-set (voorblad, bestaande situatie, A3-maatregeltekening per fase, omleidingstekening, toelichting, toets aan eisen, planning, stakeholders, materiaallijst, checklist, aanvraaggegevens, versies met wijzigingslijst), bewonersbrief als opgemaakte PDF met locatiekaart, DXF in RD, aanvraaggegevens als JSON, materiaalstaat met huurdagen en kosten als Excel. Het **leverpakket** bundelt dit in één zip voor de klant, met een conceptmail. De klant dient in principe zelf in; de app houdt bij wanneer is geleverd en toont de uiterste indiendatum (start min aanvraagtermijn). Indienen en besluit volgen is optioneel. Een nieuwe versie legt de stand vast; wat daarna wijzigt, komt in de wijzigingslijst.
+
+Het projectenoverzicht filtert op tekst, status, klant en startperiode, sorteert per kolom en toont bovenaan welke plannen binnenkort geleverd moeten zijn.
 
 ## 3D-weergave
 
@@ -70,7 +75,11 @@ De kentallen per wegtype (eigen verkeer en aanvaardbare belasting) staan in `WEG
 
 ## Gemeenteprofielen
 
-Gelaagd: landelijke basis → provincie → gemeente → gebied. Elke regel heeft bron en status (geverifieerd, uitgelezen, afgeleid, verouderd na 2 jaar). Elke gemeente werkt direct via de landelijke basis; afwijkingen leg je vast in het scherm Gemeenteprofielen. Westland 2.0 is meegeleverd (status uitgelezen). Bij provinciale wegen gelden de provinciale regels.
+Gelaagd: landelijke basis → provincie → gemeente → gebied. Elke regel heeft bron en status (geverifieerd, uitgelezen, afgeleid, verouderd na 2 jaar). Bij provinciale wegen gelden de provinciale regels.
+
+- **Alle gemeenten**: `src/core/profiel/gemeentelijst.ts` bevat de 342 gemeenten met per gemeente de geldende regelingen over tijdelijke verkeersmaatregelen en kabels en leidingen (richtlijn, handboek of nadere regels, verordening) met link naar lokaleregelgeving.overheid.nl. Bijwerken: `python3 scripts/gemeenten-bijwerken.py`.
+- **Eisen per gemeente**: de lijst bevat de regelingen, niet de eisen eruit. Die leg je vast in het scherm Gemeenteprofielen; tot dan rekent de gemeente met de landelijke basis. Westland 2.0 is meegeleverd (status uitgelezen).
+- **Keuze van de gemeente**: de scan zoekt het werkvak van elke fase op in de gemeentegrenzen van het Kadaster (PDOK Bestuurlijke Gebieden). Het project krijgt de gemeente van de eerste fase; een fase in een andere gemeente rekent met het profiel van die gemeente, en de regelcontrole meldt dat het werk in meerdere gemeenten ligt. Een handmatig gekozen gemeente blijft staan.
 
 ## Opbouw
 
@@ -84,6 +93,10 @@ Zie ook het scherm *Over en aannames* in de app.
 
 - Alle rekenwaarden uit CROW 96b (veiligheidsruimte, voorwaarschuwing, bakenafstanden, invoeglengtes, minimale breedtes, drempels voor wisselstroken en het 96b-maatregelnummer per maatregel) staan in één bestand: `src/core/crow96b.ts`. Elke waarde heeft een bron en een status. Zolang de status "nog te verifiëren" is, is de waarde een plaatshouder; de controle in de app meldt dat. Waar openbare gemeentelijke handboeken die naar 96b verwijzen een getal geven, is dat overgenomen met status "openbare bron" (strengste waarde bij verschillen, afwijking in de notitie). De CROW Kennisbank zelf is bewust niet gebruikt: CROW staat gebruik van de content voor AI-doeleinden niet toe. Na ontvangst van de publicatie per regel waarde, bron (paragraaf/tabel) en status invullen. Geeft 96b geen getal, dan status "aanname".
 - CROW-inhoud valt onder de CROW-licentie: alleen in de privérepository.
+- Toetsen aan de publicatie doe je op de pagina *CROW 96b*: per regel waarde en vindplaats invullen en afvinken. De invulling staat in de database, gaat over de waarden in de code heen en geldt direct voor alle berekeningen.
+- Werk van anderen komt uit de open planningsfeed van NDW. Wat een wegbeheerder daar niet meldt, staat er niet in; een wekelijks terugkerend evenement staat er als één doorlopende periode in en geeft dan ook buiten de eigenlijke dagen een melding. Staat het eigen werk in de feed, dan meldt de app dat ook.
+- De toets van de omleidingsroute telt buslijnen die de route alleen kruisen mee.
+- Huurprijzen voor materiaal vul je zelf in op de pagina Tarieven; zonder prijs toont de materiaalstaat alleen aantallen en huurdagen.
 - Regelset nagerekend op 12-12-2026: alle openbare bronnen opnieuw geopend en per getal met citaat en pagina gecontroleerd. Veiligheidsruimte volgt de bebouwde kom (zo staat het in de bron), intensiteiten voor wisselstroken zijn in pae/u (provincie Zuid-Holland). Voor voorwaarschuwing boven 60 km/u, invoeglengte, rijbaanbreedte bij tweerichtingsverkeer, breedte tijdelijk fietspad en fietsers mengen bestaat geen openbaar getal: plaatshouder tot de publicatie er is. Editie 2020 is nog de geldende; CROW werkt sinds mei 2025 aan een herziening.
 - Indieningseisen aan het verkeersplan staan in `src/core/planeisen.ts`: 28 eisen aan tekening en aanvraag uit 17 openbare richtlijnen van gemeenten en provincies, getoetst aan 11 openbaar gepubliceerde voorbeeldplannen. De app toetst elke fase hieraan (tabblad Output en PDF). De maatregeltekening bevat daarom een tekenhoofd met fase, periode en akkoordvak voor de wegbeheerder, een dwarsprofiel met maten, maatvoering in langsrichting, een legenda met aantallen, de straatnaam en een opmerkingenblok.
 - Intensiteiten zijn kentallen; snelheid uit OpenStreetMap (NDW Wegkenmerken nog niet gekoppeld).

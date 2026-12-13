@@ -55,7 +55,7 @@ export function useAutoOmleiding(project: Project | null, plan: PlanUitwerking |
     geprobeerd.current.set(faseId, sleutel);
     const zet = (s: OmleidingStatus) => setStatus((oud) => ({ ...oud, [faseId]: s }));
     try {
-      const advies = await berekenOmleiding(fase, fu.keuze.auto, pl.omgeving, sleutel, (t) => zet({ bezig: t }));
+      const advies = await berekenOmleiding(fase, fu.keuze.auto, fu.omgeving, sleutel, (t) => zet({ bezig: t }));
       const werkvak = JSON.stringify(fase.werkvak);
       // is het werkvak intussen gewijzigd, dan volgt vanzelf een nieuwe berekening
       wijzig((x) => ({ ...x, fasen: x.fasen.map((f) => (f.id === faseId && JSON.stringify(f.werkvak) === werkvak ? { ...f, omleiding: advies.routes[0].lijn, omleidingAdvies: advies } : f)) }));

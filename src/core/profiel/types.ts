@@ -4,6 +4,8 @@ export interface Bronverwijzing {
   titel: string;
   url?: string;
   datum?: string; // ISO datum van de bron of van het uitlezen
+  /** Soort regeling: richtlijn tijdelijke verkeersmaatregelen, handboek/nadere regels kabels en leidingen, of verordening. */
+  soort?: 'tvm' | 'handboek' | 'verordening';
 }
 
 export interface ProfielWaarde<T> {

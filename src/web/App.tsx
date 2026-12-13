@@ -1,4 +1,8 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { pasCrowToe } from '../core';
+import { api } from './api';
+import { Crow } from './paginas/Crow';
 import { Projecten } from './paginas/Projecten';
 import { ProjectPagina } from './paginas/ProjectPagina';
 import { Klanten } from './paginas/Klanten';
@@ -14,7 +18,14 @@ import { Vangnet } from './ui';
 
 export function App() {
   const loc = useLocation();
-  if (loc.pathname.startsWith('/intake/')) {
+  const intake = loc.pathname.startsWith('/intake/');
+  // eigen invulling van de CROW-regelset moet er zijn voordat een plan wordt doorgerekend
+  const [klaar, setKlaar] = useState(intake);
+  useEffect(() => {
+    if (intake) return;
+    api.crow().then(pasCrowToe).catch(() => {}).finally(() => setKlaar(true));
+  }, [intake]);
+  if (intake) {
     return (
       <Routes>
         <Route path="/intake/:token" element={<Vangnet><KlantIntake /></Vangnet>} />
@@ -32,11 +43,13 @@ export function App() {
           <NavLink to="/facturen">Facturen</NavLink>
           <NavLink to="/tarieven">Tarieven</NavLink>
           <NavLink to="/profielen">Gemeenteprofielen</NavLink>
+          <NavLink to="/crow">CROW 96b</NavLink>
           <NavLink to="/over">Over en aannames</NavLink>
         </nav>
       </header>
       <main>
         <Vangnet key={loc.pathname}>
+        {!klaar ? <div className="pagina">Laden...</div> : (
         <Routes>
           <Route path="/" element={<Projecten />} />
           <Route path="/project/:id/*" element={<ProjectPagina />} />
@@ -48,8 +61,10 @@ export function App() {
           <Route path="/facturen" element={<Facturen />} />
           <Route path="/tarieven" element={<Tarieven />} />
           <Route path="/profielen" element={<Profielen />} />
+          <Route path="/crow" element={<Crow />} />
           <Route path="/over" element={<Over />} />
         </Routes>
+        )}
         </Vangnet>
       </main>
     </div>

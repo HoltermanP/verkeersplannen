@@ -6,6 +6,7 @@ export const PDOK = {
   bgt: 'https://api.pdok.nl/lv/bgt/ogc/v1/collections',
   nwb: 'https://api.pdok.nl/rws/nationaal-wegenbestand-wegen/ogc/v1/collections',
   bag: 'https://api.pdok.nl/kadaster/bag/ogc/v2/collections',
+  bestuurlijk: 'https://api.pdok.nl/kadaster/bestuurlijkegebieden/ogc/v1/collections',
 };
 
 export const ONDERGRONDEN = {

@@ -1,6 +1,7 @@
 import { crowStatusTelling, CROW96B_EDITIE } from './crow96b';
 import { lengteWGS } from './geo';
 import { omleidingSleutel, routeRegel } from './omleiding';
+import { routeSleutel } from './routetoets';
 import type { Maatregelpakket } from './maatregelen';
 import type { Planningstoets } from './planning';
 import type { OpgelostProfiel, ProfielSleutel } from './profiel/types';
@@ -87,6 +88,17 @@ export function controleer(inv: ControleInvoer): Controle[] {
       add({ id: 'omleiding-vracht', categorie: 'tekening', titel: 'Omleiding vrachtverkeer', status: adv.vrachtApart ? 'info' : /niet gevonden|geen vrachtroute/i.test(adv.vrachtReden + adv.waarschuwingen.join(' ')) ? 'waarschuwing' : 'info', toelichting: adv.vrachtReden });
     }
   }
+  // Toets van de omleidingsroute (openbaar vervoer, hulpdiensten, werk van anderen)
+  if (fase.omleiding.length >= 2 || fase.omleidingAdvies) {
+    const rt = fase.routeToets;
+    if (!rt) add({ id: 'route-toets', categorie: 'tekening', titel: 'Toets omleidingsroute', status: 'info', toelichting: 'De route is nog niet getoetst op openbaar vervoer, hulpdiensten en werk van anderen; dat gebeurt vanzelf op het tabblad Tekening.' });
+    else {
+      const verouderd = rt.sleutel !== routeSleutel(fase, planning.start, planning.eind);
+      const ernstig = rt.bevindingen.filter((x) => x.ernst === 'waarschuwing');
+      add({ id: 'route-toets', categorie: 'tekening', titel: 'Toets omleidingsroute', status: verouderd || ernstig.length || rt.nietGetoetst.length ? 'waarschuwing' : rt.bevindingen.length ? 'info' : 'ok',
+        toelichting: `${verouderd ? 'Route of periode is gewijzigd na de toets; de toets wordt opnieuw gedaan. ' : ''}${rt.bevindingen.length ? rt.bevindingen.map((x) => x.tekst).join(' ') : 'Geen openbaar vervoer, hulpdienstpost of werk van anderen aan de route gevonden.'}${rt.nietGetoetst.length ? ` Niet getoetst: ${rt.nietGetoetst.join('; ')}.` : ''}` });
+    }
+  }
   // Borden
   const codes = new Set(fase.symbolen.filter((s) => s.type === 'bord').map((s) => s.code));
   if (a !== 'A0') add({ id: 'bord-j16', categorie: 'tekening', titel: 'Voorwaarschuwing J16', status: codes.has('J16') ? 'ok' : 'fout', toelichting: codes.has('J16') ? 'Bord J16 geplaatst.' : 'Werk op de rijbaan zonder voorwaarschuwing J16.' });
@@ -111,10 +123,12 @@ export function controleer(inv: ControleInvoer): Controle[] {
   const geschat = (['maxSnelheid', 'intensiteitMvtPerUur', 'binnenBebouwdeKom', 'wegcategorie'] as const).filter((k) => o[k].bron === 'geschat');
   const profielGeschat = Object.entries(o.profiel).filter(([, v]) => v.bron === 'geschat').map(([k]) => k);
   if (geschat.length || profielGeschat.length) add({ id: 'geschat', categorie: 'gegevens', titel: 'Geschatte omgevingswaarden', status: 'waarschuwing', toelichting: `Bevestig of corrigeer: ${[...geschat, ...profielGeschat].join(', ')}.` });
+  const gemeenten = o.gemeenten ?? [];
+  if (gemeenten.length > 1) add({ id: 'gemeenten', categorie: 'procedure', titel: 'Werk in meerdere gemeenten', status: 'waarschuwing', toelichting: `Het werk ligt in ${gemeenten.map((g) => `${g.naam} (${g.lengte} m)`).join(' en ')}. Deze fase is getoetst aan de regels van ${o.gemeente.waarde.naam || 'de eigen gemeente'}. Vraag de maatregel bij elke wegbeheerder apart aan.` });
   const afgeleid = Object.values(op).filter((v) => v.status === 'afgeleid').length;
   const uitgelezen = Object.values(op).filter((v) => v.status === 'uitgelezen').length;
   const verouderd = Object.values(op).filter((v) => v.status === 'verouderd').length;
-  add({ id: 'profiel', categorie: 'gegevens', titel: 'Status gemeenteprofiel', status: verouderd ? 'waarschuwing' : uitgelezen ? 'waarschuwing' : 'info', toelichting: `${afgeleid} regels afgeleid uit landelijke/regionale basis, ${uitgelezen} uitgelezen (nog niet geverifieerd), ${verouderd} verouderd. Afgeleide regels worden als aanname in de toelichting genoemd.` });
+  add({ id: 'profiel', categorie: 'gegevens', titel: `Status gemeenteprofiel${o.gemeente.waarde.naam ? ' ' + o.gemeente.waarde.naam : ''}`, status: verouderd ? 'waarschuwing' : uitgelezen ? 'waarschuwing' : 'info', toelichting: `${afgeleid} regels afgeleid uit landelijke/regionale basis, ${uitgelezen} uitgelezen (nog niet geverifieerd), ${verouderd} verouderd. Afgeleide regels worden als aanname in de toelichting genoemd.` });
   return c;
 }
 

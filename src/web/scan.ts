@@ -1,6 +1,6 @@
 import {
   aanloopSleutel, afstandTotLijn, bbox, bgtFunctieNaarStrook, categorieUitNWB, gemetenWerkzijde, legeOmgeving, meetProfiel, middenpunt, normaliseerProvincie,
-  vulSchattingenAan, type Bronwaarde, type Geometrie, type LngLat, type Omgeving, type PuntObject, type Vlak, type Wegbeheerdersoort,
+  gemeentenVanLijn, telGemeentenOp, vulSchattingenAan, type Bronwaarde, type FaseOmgeving, type GemeenteGebied, type GemeenteRef, type Geometrie, type LngLat, type Omgeving, type PuntObject, type Vlak, type Wegbeheerdersoort,
 } from '../core';
 import { api, type OsmElement } from './api';
 import { PDOK, ogcItems, omgekeerd, type Feature } from './pdok';
@@ -11,7 +11,13 @@ const od = <T,>(waarde: T, toelichting: string): Bronwaarde<T> => ({ waarde, bro
 
 /** Behoud waarden die de ingenieur handmatig heeft ingevuld. */
 function behoud<T>(oud: Bronwaarde<T> | undefined, nieuw: Bronwaarde<T>): Bronwaarde<T> {
-  return oud && oud.bron === 'handmatig' && oud.waarde !== '' ? oud : nieuw;
+  return oud && oud.bron === 'handmatig' && !isLeeg(oud.waarde) ? oud : nieuw;
+}
+
+/** Een nog niet ingevulde waarde: lege tekst, of een samengestelde waarde (gemeente, wegbeheerder) zonder naam. */
+function isLeeg(w: unknown): boolean {
+  if (w === '' || w == null) return true;
+  return typeof w === 'object' && 'naam' in w && !(w as { naam: string }).naam;
 }
 
 /**
@@ -20,8 +26,12 @@ function behoud<T>(oud: Bronwaarde<T> | undefined, nieuw: Bronwaarde<T>): Bronwa
  */
 export async function omgevingsscan(
   werkvak: LngLat[], vorige: Omgeving | null, melding: (v: ScanVoortgang) => void,
-  /** Werkvakken waarvan de zijde uit de BGT wordt gemeten; de uitkomst komt per id terug via opZijde. */
-  fasen: { id: string; werkvak: LngLat[] }[] = [], opZijde: (id: string, zijde: 'links' | 'rechts') => void = () => {},
+  /** Fasen waarvan de zijde en zo nodig een eigen wegprofiel worden gemeten; de uitkomst komt per id terug. */
+  fasen: ScanFase[] = [], opZijde: (id: string, zijde: 'links' | 'rechts') => void = () => {},
+  /** Eigen wegsituatie van een fase die langs een andere lijn ligt; null = gelijk aan het project. */
+  opEigen: (id: string, eigen: FaseOmgeving | null) => void = () => {},
+  /** Gemeente van een fase waarvan het werkvak in een andere gemeente ligt dan het project; null = gelijk aan het project. */
+  opGemeente: (id: string, gemeente: GemeenteRef | null) => void = () => {},
 ): Promise<Omgeving> {
   const o: Omgeving = structuredClone(vorige ?? legeOmgeving());
   o.waarschuwingen = [];
@@ -37,6 +47,34 @@ export async function omgevingsscan(
     o.woonplaats = behoud(o.woonplaats, od(a.woonplaatsnaam ?? '', 'PDOK Locatieserver'));
     o.straatnaam = behoud(o.straatnaam, od(a.straatnaam ?? '', 'PDOK Locatieserver'));
     return a.weergavenaam;
+  });
+
+  // 1b. Gemeente uit de gemeentegrenzen, voor het werkvak van elke fase.
+  // Het dichtstbijzijnde adres kan bij een grens in de buurgemeente liggen; de grens zelf is leidend.
+  await stap('Gemeente per werkvak (gemeentegrenzen Kadaster)', async () => {
+    const lijnen = [lijn, ...fasen.filter((f) => f.werkvak.length).map((f) => f.werkvak)];
+    const gebieden = await gemeenteGebieden(lijnen.flat());
+    const basis = gemeentenVanLijn(lijn, gebieden);
+    if (!basis.length) throw new Error('werkvak ligt buiten de gemeentegrenzen');
+    const handmatig = o.gemeente.bron === 'handmatig' && !!o.gemeente.waarde.naam;
+    if (!handmatig) {
+      o.gemeente = od({ code: basis[0].code, naam: basis[0].naam }, 'Gemeentegrenzen (Kadaster)');
+      if (basis[0].provincie) o.provincie = behoud(o.provincie, od(normaliseerProvincie(basis[0].provincie) ?? '', 'Gemeentegrenzen (Kadaster)'));
+    }
+    const alle = [basis];
+    for (const f of fasen) {
+      if (!f.werkvak.length) continue;
+      const g = gemeentenVanLijn(f.werkvak, gebieden);
+      alle.push(g);
+      // heeft de gebruiker de gemeente zelf gekozen, dan geldt die voor het hele project
+      const afwijkend = !handmatig && g.length > 0 && g[0].code !== o.gemeente.waarde.code;
+      opGemeente(f.id, afwijkend ? { code: g[0].code, naam: g[0].naam, provincie: normaliseerProvincie(g[0].provincie) } : null);
+    }
+    o.gemeenten = telGemeentenOp(alle.map((l, i) => (i === 0 && fasen.some((f) => aanloopSleutel(f.werkvak) === aanloopSleutel(lijn)) ? [] : l)));
+    // de gemeente van het project staat vooraan
+    o.gemeenten.sort((a, b) => Number(b.code === o.gemeente.waarde.code) - Number(a.code === o.gemeente.waarde.code));
+    if (o.gemeenten.length > 1) o.waarschuwingen.push(`Het werk ligt in ${o.gemeenten.length} gemeenten: ${o.gemeenten.map((g) => `${g.naam} (${g.lengte} m)`).join(', ')}. Elke fase rekent met de regels van zijn eigen gemeente; de aanvraag gaat naar elke wegbeheerder apart.`);
+    return o.gemeenten.map((g) => `${g.naam}${o.gemeenten!.length > 1 ? ` ${g.lengte} m` : ''}`).join(', ');
   });
 
   // 2. Wegbeheerder en wegcategorie uit NWB
@@ -55,13 +93,7 @@ export async function omgevingsscan(
 
   // 3. Wegprofiel uit BGT
   await stap('Wegprofiel (BGT wegdelen)', async () => {
-    const bb = bbox(lijn, 30);
-    const [wd, owd] = await Promise.all([ogcItems<BgtProps>(PDOK.bgt, 'wegdeel', bb), ogcItems<BgtProps>(PDOK.bgt, 'ondersteunendwegdeel', bb).catch(() => [])]);
-    const actueel = (x: Feature<BgtProps>) => !x.properties.eind_registratie && (x.properties.status ?? 'bestaand') === 'bestaand' && /Polygon/.test(x.geometry.type);
-    const vlakken: Vlak[] = [
-      ...wd.filter(actueel).map((x) => ({ strook: bgtFunctieNaarStrook(x.properties.functie), functie: String(x.properties.functie), geometrie: x.geometry as unknown as Geometrie })),
-      ...owd.filter(actueel).map((x) => ({ strook: bgtFunctieNaarStrook(x.properties.functie, 'ondersteunendwegdeel'), functie: String(x.properties.functie), geometrie: x.geometry as unknown as Geometrie })),
-    ];
+    const vlakken = await bgtVlakken(lijn);
     if (werkvak.length < 2) throw new Error('teken eerst het werkvak als lijn');
     // de zijde hangt af van de tekenrichting: uit de BGT is te meten aan welke kant van de lijn de rijbaan ligt
     for (const f of fasen) {
@@ -149,6 +181,26 @@ out tags;`;
     return `${snelheden.length ? 'max ' + Math.max(...snelheden) + ' km/u, ' : ''}${haltes.length} haltes, ${bus.length} OV-lijnen, ${scholen.length} scholen, ${zorg.length} zorg/hulpdienst`;
   });
 
+  // 6. Werk en evenementen van anderen (NDW)
+  await stap('Werk en evenementen van anderen (NDW)', async () => {
+    const r = await api.werken([lijn], 500);
+    o.werkenNdw = r.werken;
+    o.werkenNdwOp = r.stand;
+    const w = r.werken.filter((x) => x.soort === 'werk').length;
+    return `${w} werk(en) en ${r.werken.length - w} evenement(en) binnen 500 m, stand ${new Date(r.stand).toLocaleDateString('nl-NL')}`;
+  });
+
+  // 7. Fasen langs een andere lijn: eigen wegprofiel, straat en snelheid
+  for (const f of fasen) {
+    if (f.werkvak.length < 2 || aanloopSleutel(f.werkvak) === aanloopSleutel(werkvak)) continue;
+    await stap(`Wegprofiel fase ${f.naam}`, async () => {
+      const e = await meetFase(f.werkvak, f.eigen, o, (z) => opZijde(f.id, z));
+      const afwijkend = wijktAf(e, o);
+      opEigen(f.id, afwijkend ? e : null);
+      return afwijkend ? `eigen profiel: ${e.straatnaam.waarde || 'straat onbekend'}, rijbaan ${e.profiel.rijbaanBreedte.waarde} m, ${e.maxSnelheid.waarde} km/u` : 'gelijk aan het project';
+    });
+  }
+
   o.gescandOp = new Date().toISOString();
   o.gescandVoor = aanloopSleutel(werkvak);
   for (const l of [o.bushaltes, o.scholen, o.gevoeligeObjecten]) l.sort((a, b) => a.afstand - b.afstand);
@@ -165,6 +217,71 @@ out tags;`;
       melding({ stap: naam, status: 'fout', detail: msg });
     }
   }
+}
+
+/** Gemeentegrenzen rond de opgegeven punten. */
+export async function gemeenteGebieden(punten: LngLat[]): Promise<GemeenteGebied[]> {
+  const f = await ogcItems<{ code?: string; naam?: string; ligt_in_provincie_naam?: string }>(PDOK.bestuurlijk, 'gemeentegebied', bbox(punten, 50));
+  return f.filter((x) => /Polygon/.test(x.geometry.type) && x.properties.code)
+    .map((x) => ({ code: String(x.properties.code), naam: String(x.properties.naam ?? ''), provincie: x.properties.ligt_in_provincie_naam, geometrie: x.geometry as unknown as Geometrie }));
+}
+
+export interface ScanFase { id: string; naam: string; werkvak: LngLat[]; eigen?: FaseOmgeving }
+
+async function bgtVlakken(lijn: LngLat[]): Promise<Vlak[]> {
+  const bb = bbox(lijn, 30);
+  const [wd, owd] = await Promise.all([ogcItems<BgtProps>(PDOK.bgt, 'wegdeel', bb), ogcItems<BgtProps>(PDOK.bgt, 'ondersteunendwegdeel', bb).catch(() => [])]);
+  const actueel = (x: Feature<BgtProps>) => !x.properties.eind_registratie && (x.properties.status ?? 'bestaand') === 'bestaand' && /Polygon/.test(x.geometry.type);
+  return [
+    ...wd.filter(actueel).map((x) => ({ strook: bgtFunctieNaarStrook(x.properties.functie), functie: String(x.properties.functie), geometrie: x.geometry as unknown as Geometrie })),
+    ...owd.filter(actueel).map((x) => ({ strook: bgtFunctieNaarStrook(x.properties.functie, 'ondersteunendwegdeel'), functie: String(x.properties.functie), geometrie: x.geometry as unknown as Geometrie })),
+  ];
+}
+
+/** Meet wegprofiel, straat en snelheid langs het werkvak van één fase. Handmatige waarden van een eerdere meting blijven staan. */
+async function meetFase(werkvak: LngLat[], vorige: FaseOmgeving | undefined, o: Omgeving, opZijde: (z: 'links' | 'rechts') => void): Promise<FaseOmgeving> {
+  const midden = middenpunt(werkvak);
+  const vlakken = await bgtVlakken(werkvak);
+  const z = gemetenWerkzijde(werkvak, vlakken);
+  if (z) opZijde(z);
+  const dp = meetProfiel(werkvak, vlakken);
+  if (!dp || !dp.rijbaanBreedte) throw new Error('geen rijbaan gevonden in de doorsnede');
+  const bgt = (w: number, t: string) => od(w, `BGT, gemeten in ${dp.aantalDoorsneden} doorsnede(n): ${t}`);
+  const v = vorige?.profiel;
+  const profiel = {
+    rijbaanBreedte: behoud(v?.rijbaanBreedte, bgt(dp.rijbaanBreedte, 'kleinste breedte')),
+    rijstroken: behoud(v?.rijstroken, { waarde: dp.rijbaanBreedte >= 5 ? 2 : 1, bron: 'geschat' as const, toelichting: 'Uit rijbaanbreedte' }),
+    fietsvoorziening: behoud(v?.fietsvoorziening, dp.fietspadBreedte ? od('vrijliggend fietspad' as const, 'BGT fietspad') : od('geen' as const, 'Geen fietspad in de BGT-doorsnede')),
+    fietspadBreedte: behoud(v?.fietspadBreedte, bgt(dp.fietspadBreedte ?? 0, 'werkzijde')),
+    trottoirBreedte: behoud(v?.trottoirBreedte, bgt(dp.trottoirBreedte ?? 0, 'werkzijde')),
+    parkeerstrookBreedte: behoud(v?.parkeerstrookBreedte, bgt(dp.parkeerBreedte ?? 0, 'werkzijde')),
+    bermBreedte: behoud(v?.bermBreedte, bgt(dp.bermBreedte ?? 0, 'werkzijde')),
+  };
+  // straat uit het dichtstbijzijnde NWB-wegvak; lukt dat niet, dan de straat van het project
+  let straatnaam = o.straatnaam;
+  try {
+    const f = await ogcItems<Record<string, string | number>>(PDOK.nwb, 'wegvakken', bbox(werkvak, 25));
+    const best = f.map((x) => ({ x, d: afstandTotLijn(midden, lijnVan(x.geometry)) })).sort((a, b) => a.d - b.d)[0]?.x.properties;
+    if (best?.stt_naam) straatnaam = od(String(best.stt_naam), `NWB wegvak ${best.wvk_id}`);
+  } catch { /* straat van het project blijft staan */ }
+  // snelheid uit OpenStreetMap; lukt dat niet, dan de snelheid van het project
+  let maxSnelheid = o.maxSnelheid;
+  try {
+    const res = await api.osm(`[out:json][timeout:15];way(around:15,${midden[1]},${midden[0]})["highway"]["maxspeed"];out tags;`);
+    const snelheden = (res.elements ?? []).filter((e) => !['footway', 'cycleway', 'path', 'steps', 'service'].includes(e.tags?.highway ?? '')).map((e) => parseInt(e.tags?.maxspeed ?? '', 10)).filter((x) => !isNaN(x));
+    if (snelheden.length) maxSnelheid = od(Math.max(...snelheden), 'OpenStreetMap maxspeed bij het werkvak van deze fase');
+  } catch { /* snelheid van het project blijft staan */ }
+  return { gescandVoor: aanloopSleutel(werkvak), profiel, straatnaam: behoud(vorige?.straatnaam, straatnaam), maxSnelheid: behoud(vorige?.maxSnelheid, maxSnelheid) };
+}
+
+/** Wijkt de fase zo veel af van het project dat een eigen profiel zin heeft? */
+function wijktAf(e: FaseOmgeving, o: Omgeving): boolean {
+  const p = o.profiel, q = e.profiel;
+  const anders = (a: number, b: number) => Math.abs(a - b) > 0.3;
+  return (!!e.straatnaam.waarde && !!o.straatnaam.waarde && e.straatnaam.waarde !== o.straatnaam.waarde)
+    || e.maxSnelheid.waarde !== o.maxSnelheid.waarde || q.fietsvoorziening.waarde !== p.fietsvoorziening.waarde
+    || anders(q.rijbaanBreedte.waarde, p.rijbaanBreedte.waarde) || anders(q.trottoirBreedte.waarde, p.trottoirBreedte.waarde)
+    || anders(q.fietspadBreedte.waarde, p.fietspadBreedte.waarde) || anders(q.parkeerstrookBreedte.waarde, p.parkeerstrookBreedte.waarde);
 }
 
 interface BgtProps { functie?: string; eind_registratie?: string | null; status?: string }

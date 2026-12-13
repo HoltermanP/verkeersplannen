@@ -54,6 +54,8 @@ export interface Instellingen {
   toeslagen: Toeslagen;
   btwPercentage: number;
   betaaltermijnDagen: number;
+  /** Huurprijs van materiaal per stuk per dag, exclusief btw; leeg = nog geen prijs. */
+  materiaalprijzen: Record<string, number>;
 }
 
 /** Uurtarief waarmee de voorgestelde bedragen zijn onderbouwd. */
@@ -70,6 +72,7 @@ export const STANDAARD_INSTELLINGEN: Instellingen = {
   toeslagen: { extraFasePercentage: 40, bewonersbrief: 45, extraRevisie: 75, revisiesInbegrepen: 1, spoedPercentage: 25 },
   btwPercentage: 21,
   betaaltermijnDagen: 30,
+  materiaalprijzen: {},
 };
 
 /** Vul opgeslagen instellingen aan met de voorstellen, zodat nieuwe velden altijd een waarde hebben. */
@@ -82,6 +85,7 @@ export function vulInstellingenAan(opgeslagen: Partial<Instellingen> | null | un
     toeslagen: { ...s.toeslagen, ...o.toeslagen },
     btwPercentage: o.btwPercentage ?? s.btwPercentage,
     betaaltermijnDagen: o.betaaltermijnDagen ?? s.betaaltermijnDagen,
+    materiaalprijzen: { ...o.materiaalprijzen },
   };
 }
 
@@ -108,8 +112,8 @@ export interface ComplexiteitResultaat {
 const BASIS_AUTO: Record<string, number> = { A0: 0, A1: 1, A2: 1, A3: 2, A4: 2, A5: 2, A6: 2 };
 const BASIS_LANGZAAM: Record<string, number> = { F2: 1, F3: 1, F4: 1, V2: 1 };
 
-export function faseComplexiteit(fu: FaseUitwerking, plan: PlanUitwerking): FaseComplexiteit {
-  const o = plan.omgeving;
+export function faseComplexiteit(fu: FaseUitwerking, _plan: PlanUitwerking): FaseComplexiteit {
+  const o = fu.omgeving;
   let niveau = 0;
   const redenen: string[] = [];
   const stel = (n: number, reden: string) => { niveau = Math.max(niveau, n); redenen.push(reden); };

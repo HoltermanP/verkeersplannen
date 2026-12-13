@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
-import { samenvatting, werkPlanUit, type GebiedProfiel, type GemeenteProfiel, type Klant, type PlanUitwerking, type Project } from '../../core';
+import { kopieerProject, samenvatting, volgendProjectnummer, werkPlanUit, type GebiedProfiel, type GemeenteProfiel, type Klant, type PlanUitwerking, type Project } from '../../core';
 import { api, ApiFout } from '../api';
 import { useAutoAanloop } from '../aanloop';
 import { useAutoOmleiding, type OmleidingBesturing } from '../omleiding';
-import { Melding } from '../ui';
+import { Melding, nieuweId } from '../ui';
+import { useRouteToets } from '../routetoets';
 import { IntakeTab } from '../tabs/IntakeTab';
 import { LocatieTab } from '../tabs/LocatieTab';
 import { MaatregelTab } from '../tabs/MaatregelTab';
@@ -31,7 +32,7 @@ const TABS = [
   ['maatregel', '3. Ruimte en maatregel'],
   ['planning', '4. Planning'],
   ['tekening', '5. Tekening en controle'],
-  ['output', '6. Output en indienen'],
+  ['output', '6. Output en levering'],
 ] as const;
 
 export function ProjectPagina() {
@@ -101,6 +102,22 @@ export function ProjectPagina() {
 
   useAutoAanloop(project, wijzig);
   const omleiding = useAutoOmleiding(project, plan, wijzig, ['maatregel', 'tekening', 'output'].includes(tab));
+  useRouteToets(project, plan, wijzig, ['tekening', 'output'].includes(tab));
+
+  async function kopie(soort: 'zelfde' | 'leeg' | 'sjabloon') {
+    if (!project) return;
+    const [alle, bak] = await Promise.all([api.projecten(), api.prullenbak()]);
+    const nu = new Date().toISOString();
+    const naam = soort === 'sjabloon' ? prompt('Naam van het sjabloon', project.naam) : prompt('Naam van het nieuwe project', soort === 'zelfde' ? `${project.naam} (kopie)` : project.naam);
+    if (!naam) return;
+    const p = kopieerProject(project, {
+      naam, metLocatie: soort === 'zelfde', sjabloon: soort === 'sjabloon', nu, nieuweId,
+      projectnummer: soort === 'sjabloon' ? 'SJABLOON' : volgendProjectnummer([...alle, ...bak.projecten].map((x) => x.projectnummer), new Date().getFullYear()),
+      omschrijving: soort === 'zelfde' ? `Kopie van ${project.projectnummer}` : undefined,
+    });
+    const nieuw = await api.nieuwProject(p);
+    nav(`/project/${nieuw.id}`);
+  }
 
   if (fout) return <div className="pagina"><Melding soort="fout">{fout}</Melding></div>;
   if (!project || !plan) return <div className="pagina">Laden...</div>;
@@ -113,11 +130,17 @@ export function ProjectPagina() {
       <div className="rij tussen project-kop">
         <div>
           <input className="titel-invoer" value={project.naam} onChange={(e) => wijzig((p) => ({ ...p, naam: e.target.value }))} />
-          <div className="hint">{project.projectnummer} · {klant?.bedrijf ?? 'geen klant'} · {plan.omgeving.gemeente.waarde.naam || 'locatie nog niet gescand'} · status {project.status}</div>
+          <div className="hint">{project.sjabloon ? 'Sjabloon' : project.projectnummer} · {klant?.bedrijf ?? 'geen klant'} · {plan.omgeving.gemeente.waarde.naam || 'locatie nog niet gescand'} · status {project.status}</div>
         </div>
         <div className="rij">
           {sv && <span className="controle-teller" title="Regelcontrole van de actieve fase"><b className="rood">{sv.fout}</b> fout · <b className="oranje">{sv.waarschuwing}</b> aandacht · <b className="groen">{sv.ok}</b> ok</span>}
           <span className={'opslag ' + opslag}>{{ opgeslagen: 'Opgeslagen', wijzigingen: 'Wijzigingen...', bezig: 'Opslaan...', fout: 'Opslaan mislukt', conflict: 'Niet opgeslagen' }[opslag]}</span>
+          <select value="" style={{ width: 150 }} title="Maak een nieuw project of sjabloon op basis van dit project" onChange={(e) => { const v = e.target.value as 'zelfde' | 'leeg' | 'sjabloon'; e.target.value = ''; if (v) void kopie(v); }}>
+            <option value="">Kopie maken...</option>
+            <option value="zelfde">Zelfde werk (met locatie en tekening)</option>
+            <option value="leeg">Ander werk (intake en klant, zonder locatie)</option>
+            <option value="sjabloon">Opslaan als sjabloon</option>
+          </select>
           <button className="gevaar" onClick={async () => { if (confirm('Project naar de prullenbak verplaatsen? Je kunt het daar terugzetten.')) { await api.verwijderProject(project.id); nav('/'); } }}>Verwijderen</button>
         </div>
       </div>

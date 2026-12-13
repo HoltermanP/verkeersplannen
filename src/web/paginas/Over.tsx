@@ -33,6 +33,7 @@ export function Over() {
       <table className="lijst"><thead><tr><th>Code</th><th>Maatregel</th><th>Omschrijving</th></tr></thead>
         <tbody>{CATALOGUS.map((m) => <tr key={m.id}><td>{m.id}</td><td>{m.naam}</td><td>{m.beschrijving}</td></tr>)}</tbody></table>
       <h2>CROW 96b-regelset</h2>
+      <p>Waarden toetsen aan de publicatie en zelf invullen kan op de pagina <a href="/crow">CROW 96b</a>; de tabel hieronder toont de waarden waarmee de app nu rekent.</p>
       {(() => { const t = crowStatusTelling(); return <p>Bron: {CROW96B_EDITIE}. {t.geverifieerd} van {t.totaal} waarden geverifieerd aan 96b, {t.openbareBron} uit openbare gemeentelijke handboeken (te verifiëren aan 96b), {t.teVerifieren} plaatshouder, {t.aanname} aanname (niet in 96b).</p>; })()}
       <table className="lijst"><thead><tr><th>Regel</th><th>Waarde</th><th>Bron</th><th>Status</th><th>Toelichting</th></tr></thead>
         <tbody>{crowRegels().map((r) => <tr key={r.sleutel}><td>{r.sleutel}</td><td>{r.waarde === null ? '-' : String(r.waarde)}</td><td>{r.bron}</td><td>{r.status}</td><td>{r.notitie ?? ''}</td></tr>)}</tbody></table>

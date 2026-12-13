@@ -1,4 +1,4 @@
-import { CROW96B } from './crow96b';
+import { bijCrowWijziging, CROW96B } from './crow96b';
 import type { ProfielWaarden } from './profiel/resolve';
 import type { RuimteResultaat } from './ruimte';
 import type { Intake, Omgeving } from './types';
@@ -69,6 +69,7 @@ export interface Maatregelpakket {
 export const WISSELSTROOK = Object.fromEntries(
   Object.entries(CROW96B.wisselstrook).map(([k, v]) => [k, v.waarde]),
 ) as { [K in keyof typeof CROW96B.wisselstrook]: number };
+bijCrowWijziging(() => { for (const [k, v] of Object.entries(CROW96B.wisselstrook)) (WISSELSTROOK as Record<string, number>)[k] = v.waarde; });
 
 /** Intensiteit in personenauto-equivalenten: vrachtverkeer telt zwaarder (factor uit de regelset). */
 export const paePerUur = (mvtPerUur: number, vrachtAandeel: number) => Math.round(mvtPerUur * (1 + Math.max(0, Math.min(1, vrachtAandeel)) * (WISSELSTROOK.paeFactorVracht - 1)));

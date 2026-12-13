@@ -1,6 +1,7 @@
 import { puntInPolygoon } from '../geo';
 import { landelijkeLaag } from './landelijk';
 import { MEEGELEVERDE_GEMEENTEN } from './gemeenten';
+import { GEMEENTE_OP_CODE } from './gemeentelijst';
 import { PROVINCIES, normaliseerProvincie } from './provincies';
 import type {
   GebiedProfiel,
@@ -35,13 +36,16 @@ export function gemeenteProfiel(code: string | undefined, bronnen: ProfielBronne
   if (!code) return undefined;
   const mee = MEEGELEVERDE_GEMEENTEN[code];
   const db = bronnen.gemeenten?.[code];
-  if (!mee && !db) return undefined;
+  const basis = GEMEENTE_OP_CODE[code];
+  if (!mee && !db && !basis) return undefined;
+  // dezelfde regeling kan in de lijst en bij de uitgelezen waarden staan: één keer tonen
+  const documenten = [...(mee?.documenten ?? []), ...(db?.documenten ?? []), ...(basis?.documenten ?? [])];
   return {
     code,
-    naam: db?.naam || mee?.naam || code,
-    provincie: db?.provincie || mee?.provincie,
+    naam: db?.naam || mee?.naam || basis?.naam || code,
+    provincie: db?.provincie || mee?.provincie || basis?.provincie,
     regels: { ...(mee?.regels ?? {}), ...(db?.regels ?? {}) },
-    documenten: [...(mee?.documenten ?? []), ...(db?.documenten ?? [])],
+    documenten: documenten.filter((d, i) => documenten.findIndex((x) => (x.url ?? x.titel) === (d.url ?? d.titel)) === i),
     laatstGecontroleerd: db?.laatstGecontroleerd ?? mee?.laatstGecontroleerd,
   };
 }
@@ -50,6 +54,13 @@ export function gemeenteProfiel(code: string | undefined, bronnen: ProfielBronne
  * Bepaal per regel de meest specifieke waarde: gebied > gemeente > provincie > landelijk.
  * Bij een provinciale weg geldt de provinciale laag in plaats van de gemeentelijke.
  */
+/** Hoe ver is het profiel van een gemeente ingevuld? */
+export function profielStand(code: string, bronnen: ProfielBronnen = {}): { eigenRegels: number; documenten: number; tvm: boolean; handboek: boolean } {
+  const gp = gemeenteProfiel(code, bronnen);
+  const docs = gp?.documenten ?? [];
+  return { eigenRegels: Object.keys(gp?.regels ?? {}).length, documenten: docs.length, tvm: docs.some((d) => d.soort === 'tvm'), handboek: docs.some((d) => d.soort === 'handboek') };
+}
+
 export function losProfielOp(ctx: ProfielContext, bronnen: ProfielBronnen = {}): OpgelostProfiel {
   const peildatum = ctx.peildatum ? new Date(ctx.peildatum) : new Date();
   const lagen: { niveau: LaagNiveau; naam: string; data: ProfielLaagData; status?: 'afgeleid' }[] = [];

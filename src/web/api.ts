@@ -1,4 +1,4 @@
-import { vulInstellingenAan, type Factuur, type FactuurVoorstel, type GebiedProfiel, type GemeenteProfiel, type Instellingen, type Intake, type Klant, type LngLat, type Project } from '../core';
+import { vulInstellingenAan, type AnderWerk, type CrowInvulling, type Factuur, type FactuurVoorstel, type GebiedProfiel, type GemeenteProfiel, type Instellingen, type Intake, type Klant, type LngLat, type Project } from '../core';
 
 /** Fout van de server, met de HTTP-status (409 = intussen elders gewijzigd of nog in gebruik). */
 export class ApiFout extends Error {
@@ -30,6 +30,13 @@ export const api = {
   prullenbak: () => vraag<{ projecten: (Project & { verwijderd: string })[]; klanten: (Klant & { verwijderd: string })[] }>('/api/prullenbak'),
   herstel: (soort: 'projecten' | 'klanten', id: string) => vraag(`/api/prullenbak/${soort}/${id}/herstel`, { method: 'POST' }),
   gezondheid: () => vraag<{ ok: boolean; database: string; backupMap: string; laatsteBackup: { bestand: string; gemaakt: string } | null }>('/api/gezondheid'),
+  backups: () => vraag<{ map: string; backups: { bestand: string; gemaakt: string; grootte: number; soort: 'back-up' | 'voor herstel' }[] }>('/api/backups'),
+  maakBackup: () => vraag('/api/backups', { method: 'POST' }),
+  zetBackupTerug: (bestand: string) => vraag<{ veiligheidskopie: string }>(`/api/backups/${encodeURIComponent(bestand)}/herstel`, { method: 'POST' }),
+  versieStand: (id: string, nummer: number) => vraag<Project>(`/api/projecten/${id}/versies/${nummer}`),
+  bewaarVersieStand: (id: string, nummer: number, p: Project) => vraag(`/api/projecten/${id}/versies/${nummer}`, { method: 'PUT', body: json(p) }),
+  crow: () => vraag<CrowInvulling>('/api/crow'),
+  bewaarCrow: (c: CrowInvulling) => vraag<CrowInvulling>('/api/crow', { method: 'PUT', body: json(c) }),
   intakeLink: (id: string) => vraag<{ token: string }>(`/api/projecten/${id}/intake-link`, { method: 'POST' }),
   intakeLinks: (id: string) => vraag<{ token: string; aangemaakt: string; ingevuld: string | null }[]>(`/api/projecten/${id}/intake-links`),
   historie: (id: string) => vraag<{ id: number; opgeslagen: string }[]>(`/api/projecten/${id}/historie`),
@@ -45,6 +52,7 @@ export const api = {
   facturen: (projectId?: string) => vraag<Factuur[]>('/api/facturen' + (projectId ? `?project=${encodeURIComponent(projectId)}` : '')),
   nieuweFactuur: (f: FactuurVoorstel) => vraag<Factuur>('/api/facturen', { method: 'POST', body: json(f) }),
   bewaarFactuur: (f: Factuur) => vraag<Factuur>(`/api/facturen/${f.id}`, { method: 'PUT', body: json(f) }),
+  werken: (lijnen: LngLat[][], straal: number) => vraag<{ stand: string; werken: AnderWerk[] }>('/api/werken', { method: 'POST', body: json({ lijnen, straal }) }),
   osm: (query: string) => vraag<{ elements: OsmElement[]; osm3s?: { timestamp_osm_base?: string } }>('/api/osm', { method: 'POST', body: json({ query }) }),
 };
 

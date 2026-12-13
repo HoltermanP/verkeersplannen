@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  gemeenteProfiel, LANDELIJKE_BASIS, losProfielOp, MEEGELEVERDE_GEMEENTEN, PROFIEL_LABELS, normaliseerProvincie,
+  GEMEENTELIJST_STAND, GEMEENTEN, gemeenteProfiel, LANDELIJKE_BASIS, losProfielOp, PROFIEL_LABELS, profielStand, normaliseerProvincie,
   type GebiedProfiel, type GemeenteProfiel, type LngLat, type ProfielRegels, type ProfielSleutel, type ProfielWaarde, type WaardeStatus,
 } from '../../core';
 import { api } from '../api';
@@ -41,6 +41,8 @@ const HINTS: Partial<Record<ProfielSleutel, string>> = {
   evenementen: 'per regel: naam; van; tot; jaarlijks/eenmalig; gebied (datums MM-DD bij jaarlijks)',
 };
 
+const SOORT_NAAM = { tvm: 'Richtlijn verkeersmaatregelen', handboek: 'Handboek of nadere regels', verordening: 'Verordening' } as const;
+
 interface GemeenteKeuze { code: string; naam: string; provincie?: string; centroide?: LngLat }
 
 export function Profielen() {
@@ -51,6 +53,9 @@ export function Profielen() {
   const [fout, setFout] = useState('');
   const [tekenen, setTekenen] = useState<TekenModus>(null);
   const [gebiedNaam, setGebiedNaam] = useState('');
+  const [zoek, setZoek] = useState('');
+  const [provincie, setProvincie] = useState('');
+  const [toon, setToon] = useState<'alle' | 'ingevuld' | 'regeling' | 'geen'>('alle');
   const kaart = useRef<KaartHandle>(null);
   const laad = () => api.profielen().then(setBronnen).catch((e) => setFout(e.message));
   useEffect(() => { laad(); }, []);
@@ -58,7 +63,12 @@ export function Profielen() {
   const opgelost = useMemo(() => (keuze ? losProfielOp({ gemeentecode: keuze.code, gemeentenaam: keuze.naam, provincie: keuze.provincie, wegbeheerder: 'G' }, bronnen) : null), [keuze, bronnen]);
   const gp = keuze ? gemeenteProfiel(keuze.code, bronnen) : undefined;
   const gebieden = bronnen.gebieden.filter((g) => g.gemeentecode === keuze?.code);
-  const bekend = [...new Set([...Object.keys(MEEGELEVERDE_GEMEENTEN), ...Object.keys(bronnen.gemeenten)])].map((c) => gemeenteProfiel(c, bronnen)!).filter(Boolean);
+  const overzicht = useMemo(() => GEMEENTEN.map((g) => ({ ...g, provincie: normaliseerProvincie(g.provincie) ?? g.provincie, stand: profielStand(g.code, bronnen) })), [bronnen]);
+  const provincies = useMemo(() => [...new Set(overzicht.map((g) => g.provincie))].sort((a, b) => a.localeCompare(b, 'nl')), [overzicht]);
+  const telling = { ingevuld: overzicht.filter((g) => g.stand.eigenRegels).length, regeling: overzicht.filter((g) => !g.stand.eigenRegels && g.stand.documenten).length, geen: overzicht.filter((g) => !g.stand.eigenRegels && !g.stand.documenten).length };
+  const zichtbaar = overzicht.filter((g) => (!zoek || g.naam.toLowerCase().includes(zoek.toLowerCase())) && (!provincie || g.provincie === provincie)
+    && (toon === 'alle' || (toon === 'ingevuld' ? g.stand.eigenRegels > 0 : toon === 'regeling' ? !g.stand.eigenRegels && g.stand.documenten > 0 : !g.stand.eigenRegels && !g.stand.documenten)))
+    .sort((a, b) => a.naam.replace(/^'s-/, '').localeCompare(b.naam.replace(/^'s-/, ''), 'nl'));
 
   async function bewaarRegel() {
     if (!keuze || !bewerk) return;
@@ -87,7 +97,7 @@ export function Profielen() {
   return (
     <div className="pagina breed">
       <h1>Gemeenteprofielen</h1>
-      <p className="hint">Elke gemeente heeft direct een werkend profiel: landelijke basis, dan provincie, dan gemeente, dan gebied. Vul per gemeente alleen de afwijkingen in, met bron en status. Bij een provinciale weg gelden de provinciale regels.</p>
+      <p className="hint">Elke gemeente heeft een profiel: landelijke basis, dan provincie, dan gemeente, dan gebied. Een project krijgt het profiel van de gemeente waarin het werkvak ligt; een fase in een andere gemeente krijgt het profiel van die gemeente. Leg per gemeente alleen de afwijkingen vast, met bron en status. Bij een provinciale weg gelden de provinciale regels.</p>
       {fout && <Melding soort="fout">{fout}</Melding>}
       <div className="twee-kolom">
         <section>
@@ -97,11 +107,18 @@ export function Profielen() {
           {keuze && opgelost && (
             <>
               <h2>{keuze.naam} <span className="hint">(code {keuze.code}, {keuze.provincie ?? 'provincie onbekend'})</span></h2>
-              <p className="hint">
-                Lokale regelgeving zoeken: <a href={`https://lokaleregelgeving.overheid.nl/`} target="_blank" rel="noreferrer">CVDR</a> ·{' '}
-                <a href={`https://zoek.officielebekendmakingen.nl/`} target="_blank" rel="noreferrer">Gemeenteblad</a> (zoek op "{decodeURIComponent(zoekterm)}", "werk in uitvoering", "AVOI") ·{' '}
-                Automatisch uitlezen met AI volgt in fase 2.
-              </p>
+              <p className="rij"><button className="link" onClick={() => { setKeuze(null); setBewerk(null); }}>‹ Alle gemeenten</button></p>
+              {gp && gp.documenten.length > 0 ? (
+                <>
+                  <h3>Geldende regelingen</h3>
+                  <ul className="compact">{gp.documenten.map((d) => (
+                    <li key={d.url ?? d.titel}>{d.soort && <span className="hint">{SOORT_NAAM[d.soort]}: </span>}{d.url ? <a href={d.url} target="_blank" rel="noreferrer">{d.titel}</a> : d.titel}{d.datum ? <span className="hint"> (geldig vanaf {d.datum})</span> : null}</li>
+                  ))}</ul>
+                  <p className="hint">Leg de eisen uit deze regelingen hieronder vast met "Lokaal vastleggen". Wat niet is vastgelegd, komt uit de landelijke basis.</p>
+                </>
+              ) : (
+                <p className="hint">Geen regeling over verkeersmaatregelen of kabels en leidingen gevonden op lokaleregelgeving.overheid.nl. Zoek zelf verder in het <a href="https://zoek.officielebekendmakingen.nl/" target="_blank" rel="noreferrer">Gemeenteblad</a> of op de website van de gemeente (zoek op "{decodeURIComponent(zoekterm)}").</p>
+              )}
               <table className="lijst regels">
                 <thead><tr><th>Regel</th><th>Waarde</th><th>Laag</th><th>Status</th><th>Bron</th><th /></tr></thead>
                 <tbody>
@@ -128,8 +145,23 @@ export function Profielen() {
           )}
           {!keuze && (
             <>
-              <h3>Gemeenten met eigen regels</h3>
-              <ul className="compact">{bekend.map((g) => <li key={g.code}><button className="link" onClick={() => setKeuze({ code: g.code, naam: g.naam, provincie: g.provincie })}>{g.naam}</button> <span className="hint">{Object.keys(g.regels).length} regels{g.laatstGecontroleerd ? `, gecontroleerd ${g.laatstGecontroleerd}` : ''}</span></li>)}</ul>
+              <p className="hint">{overzicht.length} gemeenten. {telling.ingevuld} met vastgelegde eisen, {telling.regeling} met een gevonden regeling die nog niet is uitgewerkt, {telling.geen} zonder gevonden regeling. Lijst van {new Date(GEMEENTELIJST_STAND).toLocaleDateString('nl-NL')}.</p>
+              <div className="filters">
+                <input className="zoekveld" placeholder="Filter op naam" value={zoek} onChange={(e) => setZoek(e.target.value)} />
+                <select value={provincie} onChange={(e) => setProvincie(e.target.value)}><option value="">Alle provincies</option>{provincies.map((x) => <option key={x}>{x}</option>)}</select>
+                <select value={toon} onChange={(e) => setToon(e.target.value as typeof toon)}><option value="alle">Alle gemeenten</option><option value="ingevuld">Eisen vastgelegd</option><option value="regeling">Regeling gevonden, niet uitgewerkt</option><option value="geen">Geen regeling gevonden</option></select>
+              </div>
+              <table className="lijst">
+                <thead><tr><th>Gemeente</th><th>Provincie</th><th>Vastgelegde eisen</th><th>Regelingen</th></tr></thead>
+                <tbody>{zichtbaar.map((g) => (
+                  <tr key={g.code} className="klikbaar" onClick={() => setKeuze({ code: g.code, naam: g.naam, provincie: g.provincie })}>
+                    <td><button className="link">{g.naam}</button></td>
+                    <td>{g.provincie}</td>
+                    <td>{g.stand.eigenRegels ? `${g.stand.eigenRegels} van ${Object.keys(LANDELIJKE_BASIS).length}` : <span className="hint">landelijke basis</span>}</td>
+                    <td className="klein">{[g.stand.tvm && 'richtlijn verkeersmaatregelen', g.stand.handboek && 'handboek kabels en leidingen', !g.stand.tvm && !g.stand.handboek && g.stand.documenten > 0 && 'verordening'].filter(Boolean).join(', ') || <span className="hint">geen gevonden</span>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
             </>
           )}
         </section>

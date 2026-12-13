@@ -486,7 +486,7 @@ export function nummerPaginas(doc: jsPDF) {
   doc.setTextColor(0);
 }
 
-export interface PdfOpties { ondergrond: Ondergrond; metBestaand: boolean }
+export interface PdfOpties { ondergrond: Ondergrond; metBestaand: boolean; /** Wat er in de huidige versie is gewijzigd ten opzichte van de vorige. */ wijzigingen?: string[] }
 const ondergrondNaam = (o: Ondergrond) => (o === 'bgt' ? 'BGT' : o === 'luchtfoto' ? 'luchtfoto' : 'BRT-kaart');
 
 /** Volledige tekeningenset met toelichting als PDF. */
@@ -581,7 +581,7 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       const op = await kaartOpname(pts, opties.ondergrond, { werkvakken: [{ lijn: f.fase.werkvak, breedte: f.fase.werkvakBreedte }], omleidingen: [] }, { w: Math.round(kader.w * 5), h: Math.round(kader.h * 5) }, { mmPerPx: 0.2, padding: 130 });
       if (op.beeld) doc.addImage(op.beeld, 'JPEG', kader.x, kader.y, kader.w, kader.h);
       await tekenSymbolen(doc, f.symbolen, op, kader, { lijnen: [f.fase.werkvak], gereserveerd: [{ x: kader.x + kader.w - 19, y: kader.y + 2, w: 14, h: 20 }, { x: kader.x + 2, y: kader.y + kader.h - 12, w: 62, h: 11 }] });
-      straatnaamLabel(doc, o.straatnaam.waarde, middenpunt(f.fase.werkvak), op, kader);
+      straatnaamLabel(doc, f.omgeving.straatnaam.waarde, middenpunt(f.fase.werkvak), op, kader);
       doc.setLineWidth(0.4); doc.rect(kader.x, kader.y, kader.w, kader.h);
       const mmPerMeter = kader.w / (op.px.w * op.mpp);
       noordpijl(doc, kader.x + kader.w - 12, kader.y + 16);
@@ -678,6 +678,17 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
     }
     const t = new TekstPagina(doc, 'Aanvraaggegevens en gebruikte lokale regels', voet);
     const a = aanvraaggegevens(project, plan, klant);
+    if (project.versies.length > 1) {
+      t.kopje('Versies en wijzigingen');
+      t.tabel(['Versie', 'Datum', 'Omschrijving'], project.versies.map((x) => [`v${x.nummer}`, datumKort(x.datum), x.omschrijving]), { breedtes: [18, 30] });
+      for (const x of project.versies.slice(1)) {
+        const lijst = x.nummer === versie ? opties.wijzigingen ?? x.wijzigingen : x.wijzigingen;
+        if (!lijst?.length) continue;
+        t.alinea(`Gewijzigd in versie ${x.nummer}:`, 9, undefined, undefined, STIJL.zacht);
+        t.punten(lijst.slice(0, 40), { grootte: 9 });
+        if (lijst.length > 40) t.alinea(`... en ${lijst.length - 40} wijzigingen meer.`, 8.5, undefined, undefined, STIJL.zacht);
+      }
+    }
     t.kopje('Aanvraag');
     t.feiten([
       ['Loket', `${a.loket.naam}${a.loket.url ? ' (' + a.loket.url + ')' : ''}`],

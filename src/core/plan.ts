@@ -9,8 +9,39 @@ import type { OpgelostProfiel } from './profiel/types';
 import { berekenRuimte, type RuimteResultaat } from './ruimte';
 import type { Fase, Intake, Klant, Omgeving, Project, Symbool } from './types';
 
+/** Omgeving zoals die voor één fase geldt: de projectgegevens, met het eigen wegprofiel van de fase als dat er is. */
+export function faseOmgeving(omgeving: Omgeving, fase: Pick<Fase, 'eigen' | 'gemeente'>): Omgeving {
+  const e = fase.eigen, g = fase.gemeente;
+  if (!e && !g) return omgeving;
+  const toelichting = 'Gemeentegrenzen (Kadaster), werkvak van deze fase';
+  return {
+    ...omgeving,
+    ...(e ? { profiel: e.profiel, straatnaam: e.straatnaam, maxSnelheid: e.maxSnelheid } : {}),
+    ...(g ? { gemeente: { waarde: { code: g.code, naam: g.naam }, bron: 'open data' as const, toelichting }, provincie: g.provincie ? { waarde: g.provincie, bron: 'open data' as const, toelichting } : omgeving.provincie } : {}),
+  };
+}
+
+/** Het profiel van de wegbeheerder op de plek van een werkvak. */
+function profielVoor(omgeving: Omgeving, werkvak: Fase['werkvak'] | undefined, bronnen: ProfielBronnen, vandaag?: string): OpgelostProfiel {
+  return losProfielOp(
+    {
+      gemeentecode: omgeving.gemeente.waarde.code,
+      gemeentenaam: omgeving.gemeente.waarde.naam,
+      provincie: omgeving.provincie.waarde,
+      wegbeheerder: omgeving.wegbeheerder.waarde.soort,
+      punt: werkvak?.length ? middenpunt(werkvak) : undefined,
+      peildatum: vandaag,
+    },
+    bronnen,
+  );
+}
+
 export interface FaseUitwerking {
   fase: Fase;
+  /** Omgeving van deze fase (wijkt af van het project als de fase een eigen wegprofiel heeft). */
+  omgeving: Omgeving;
+  /** Regels van de wegbeheerder zoals ze voor deze fase gelden. */
+  profiel: OpgelostProfiel;
   werkvakLengte: number;
   ruimte: RuimteResultaat;
   pakket: Maatregelpakket;
@@ -31,23 +62,16 @@ export interface PlanUitwerking {
 export function werkPlanUit(project: Project, klant: Klant | null, bronnen: ProfielBronnen = {}, vandaag?: string): PlanUitwerking {
   const omgeving = vulSchattingenAan(project.omgeving ?? legeOmgeving());
   const eersteWerkvak = project.fasen.find((f) => f.werkvak.length)?.werkvak;
-  const profiel = losProfielOp(
-    {
-      gemeentecode: omgeving.gemeente.waarde.code,
-      gemeentenaam: omgeving.gemeente.waarde.naam,
-      provincie: omgeving.provincie.waarde,
-      wegbeheerder: omgeving.wegbeheerder.waarde.soort,
-      punt: eersteWerkvak ? middenpunt(eersteWerkvak) : undefined,
-      peildatum: vandaag,
-    },
-    bronnen,
-  );
-  const fasen = project.fasen.map((fase) => werkFaseUit(fase, project.intake, omgeving, klant, profiel, vandaag));
+  const profiel = profielVoor(omgeving, eersteWerkvak, bronnen, vandaag);
+  // elke fase rekent met de regels van de gemeente en het gebied waarin zijn eigen werkvak ligt
+  const fasen = project.fasen.map((fase) => werkFaseUit(fase, project.intake, omgeving, klant,
+    fase.werkvak.length ? profielVoor(faseOmgeving(omgeving, fase), fase.werkvak, bronnen, vandaag) : profiel, vandaag));
   return { omgeving, profiel, fasen };
 }
 
-export function werkFaseUit(fase: Fase, intake: Intake, omgeving: Omgeving, klant: Klant | null, profiel: OpgelostProfiel, vandaag?: string): FaseUitwerking {
+export function werkFaseUit(fase: Fase, intake: Intake, projectOmgeving: Omgeving, klant: Klant | null, profiel: OpgelostProfiel, vandaag?: string): FaseUitwerking {
   const pw = waarden(profiel);
+  const omgeving = faseOmgeving(projectOmgeving, fase);
   const werkvakLengte = fase.werkvak.length >= 2 ? lengteWGS(fase.werkvak) : intake.werkvakLengte;
   const ruimte = berekenRuimte(omgeving, fase, pw);
   const pakket = genereerMaatregelen({ omgeving, intake, ruimte, profiel: pw, werkvakLengte });
@@ -72,5 +96,5 @@ export function werkFaseUit(fase: Fase, intake: Intake, omgeving: Omgeving, klan
       ];
   const faseMetSymbolen = { ...fase, symbolen };
   const controles = controleer({ fase: faseMetSymbolen, keuze, pakket, ruimte, omgeving, intake, klant, profiel, planning });
-  return { fase: faseMetSymbolen, werkvakLengte, ruimte, pakket, keuze, symbolen, materiaal: materiaalstaat(symbolen, fase, intake), controles, planning };
+  return { fase: faseMetSymbolen, omgeving, profiel, werkvakLengte, ruimte, pakket, keuze, symbolen, materiaal: materiaalstaat(symbolen, fase, intake), controles, planning };
 }

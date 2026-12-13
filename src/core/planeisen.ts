@@ -90,7 +90,7 @@ export interface PlaneisOpties {
 
 /** Toets één fase aan de indieningseisen. 'handmatig' = de app kan het niet zelf vaststellen; de ingenieur controleert. */
 export function toetsPlaneisen(project: Project, klant: Klant | null, plan: PlanUitwerking, fu: FaseUitwerking, opties: PlaneisOpties = {}): PlaneisToets[] {
-  const o = plan.omgeving;
+  const o = fu.omgeving;
   const a = fu.keuze.auto;
   const borden = new Set(fu.symbolen.filter((s) => s.type === 'bord').map((s) => s.code));
   const getekend = fu.fase.werkvak.length >= 2;
