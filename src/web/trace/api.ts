@@ -29,7 +29,7 @@ export const tapi = {
   traces: () => vraag<TraceRegel[]>('/api/traces'),
   nieuw: (naam: string) => vraag<Trace>('/api/traces', post({ naam })),
   plan: (id: string) => vraag<Plan>(`/api/traces/${id}`),
-  wijzig: (id: string, b: { naam?: string; lijn?: LngLat[]; bron?: Trace['bron']; invoer?: TraceInvoer; methodes?: Record<string, KruisingMethode> }) => vraag<Plan>(`/api/traces/${id}`, put(b)),
+  wijzig: (id: string, b: { naam?: string; klantId?: string | null; omschrijving?: string; lijn?: LngLat[]; bron?: Trace['bron']; invoer?: TraceInvoer; methodes?: Record<string, KruisingMethode> }) => vraag<Plan>(`/api/traces/${id}`, put(b)),
   archiveer: (id: string) => vraag(`/api/traces/${id}`, { method: 'DELETE' }),
   audit: (id: string) => vraag<AuditRegel[]>(`/api/traces/${id}/audit`),
   verwerk: (id: string, vers = false) => vraag<Plan>(`/api/traces/${id}/verwerk`, post({ vers })),

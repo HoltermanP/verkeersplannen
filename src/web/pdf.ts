@@ -15,6 +15,20 @@ export const A3 = { w: 420, h: 297 };
 const VERSIE_B = 62;
 export const RAND = 10;
 
+/**
+ * Maten in de PDF met een decimale komma ("3,85 m"). De rekenkern levert getallen met een punt; hier wordt elke tekst
+ * die het document in gaat omgezet, ook die van tabellen. Alleen getallen direct vóór "m" of "x", zodat versienummers
+ * en datums ongemoeid blijven.
+ */
+const MAAT = /(\d)\.(\d{1,2})(?=\s?(?:m|x|km)\b)/g;
+const nl = <T>(t: T): T => (typeof t === 'string' ? t.replace(MAAT, '$1,$2') : Array.isArray(t) ? t.map(nl) : t) as T;
+export function nederlandseMaten(doc: jsPDF) {
+  const d = doc as unknown as { text: (t: unknown, ...r: unknown[]) => unknown; splitTextToSize: (t: unknown, ...r: unknown[]) => unknown };
+  const text = d.text.bind(doc), split = d.splitTextToSize.bind(doc);
+  d.text = (t, ...r) => text(nl(t), ...r);
+  d.splitTextToSize = (t, ...r) => split(nl(t), ...r);
+}
+
 export interface Opname { beeld: string; px: { w: number; h: number }; project: (p: LngLat) => [number, number]; mpp: number; /** Ronde schaal (1:n) als daar om gevraagd is. */ schaal?: number }
 const SCHALEN = [100, 200, 250, 500, 750, 1000, 1500, 2000, 2500, 5000, 7500, 10000, 15000, 20000, 25000, 50000];
 
@@ -543,6 +557,7 @@ const ondergrondNaam = (o: Ondergrond) => (o === 'bgt' ? 'BGT' : o === 'luchtfot
 /** Volledige tekeningenset met toelichting als PDF. */
 export async function maakVerkeersplanPdf(project: Project, klant: Klant | null, plan: PlanUitwerking, opties: PdfOpties): Promise<Blob> {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
+  nederlandseMaten(doc);
   const versie = project.versies.at(-1)?.nummer ?? 1;
   const datum = new Date().toLocaleDateString('nl-NL');
   const voet = [project.naam, project.projectnummer, `versie ${versie}`, datum].filter(Boolean).join('  ·  ');

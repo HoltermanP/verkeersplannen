@@ -10,6 +10,14 @@ import type { RuimteResultaat } from './ruimte';
 import type { Fase, Intake, Klant, Omgeving } from './types';
 import { werktype } from './werktypes';
 
+const VELDNAMEN: Record<string, string> = {
+  maxSnelheid: 'maximumsnelheid', intensiteitMvtPerUur: 'verkeersintensiteit', binnenBebouwdeKom: 'binnen of buiten de bebouwde kom', wegcategorie: 'wegcategorie',
+  rijbaanBreedte: 'breedte rijbaan', trottoirBreedte: 'breedte trottoir', fietsvoorziening: 'soort fietsvoorziening', fietspadBreedte: 'breedte fietspad',
+  parkeerstrookBreedte: 'breedte parkeerstrook', bermBreedte: 'breedte berm', aantalRijstroken: 'aantal rijstroken',
+};
+/** Leesbare naam van een omgevingsveld, voor meldingen en documenten. */
+export const veldNaam = (k: string): string => VELDNAMEN[k] ?? k.replace(/([A-Z])/g, ' $1').toLowerCase();
+
 export type ControleStatus = 'ok' | 'waarschuwing' | 'fout' | 'info';
 
 export interface Controle {
@@ -122,7 +130,7 @@ export function controleer(inv: ControleInvoer): Controle[] {
   // Gegevenskwaliteit
   const geschat = (['maxSnelheid', 'intensiteitMvtPerUur', 'binnenBebouwdeKom', 'wegcategorie'] as const).filter((k) => o[k].bron === 'geschat');
   const profielGeschat = Object.entries(o.profiel).filter(([, v]) => v.bron === 'geschat').map(([k]) => k);
-  if (geschat.length || profielGeschat.length) add({ id: 'geschat', categorie: 'gegevens', titel: 'Geschatte omgevingswaarden', status: 'waarschuwing', toelichting: `Bevestig of corrigeer: ${[...geschat, ...profielGeschat].join(', ')}.` });
+  if (geschat.length || profielGeschat.length) add({ id: 'geschat', categorie: 'gegevens', titel: 'Geschatte omgevingswaarden', status: 'waarschuwing', toelichting: `Bevestig of corrigeer: ${[...geschat, ...profielGeschat].map(veldNaam).join(', ')}.` });
   const gemeenten = o.gemeenten ?? [];
   if (gemeenten.length > 1) add({ id: 'gemeenten', categorie: 'procedure', titel: 'Werk in meerdere gemeenten', status: 'waarschuwing', toelichting: `Het werk ligt in ${gemeenten.map((g) => `${g.naam} (${g.lengte} m)`).join(' en ')}. Deze fase is getoetst aan de regels van ${o.gemeente.waarde.naam || 'de eigen gemeente'}. Vraag de maatregel bij elke wegbeheerder apart aan.` });
   const afgeleid = Object.values(op).filter((v) => v.status === 'afgeleid').length;

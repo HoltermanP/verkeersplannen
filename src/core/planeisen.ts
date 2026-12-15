@@ -1,4 +1,5 @@
 import { routeNummer } from './bebording';
+import { veldNaam } from './controle';
 import { CROW96B } from './crow96b';
 import { datumKort } from './documenten';
 import type { FaseUitwerking, PlanUitwerking } from './plan';
@@ -97,7 +98,7 @@ export function toetsPlaneisen(project: Project, klant: Klant | null, plan: Plan
   const omleidingNodig = ['A5', 'A6'].includes(a) || fu.keuze.fiets === 'F4';
   const omleidingGetekend = fu.fase.omleiding.length >= 2;
   const fouten = fu.controles.filter((c) => c.status === 'fout' && ['ruimte', 'hulpdiensten', 'voetgangers', 'fietsers'].includes(c.categorie));
-  const profielGeschat = Object.entries(o.profiel).filter(([, v]) => v.bron === 'geschat').map(([k]) => k);
+  const profielGeschat = Object.entries(o.profiel).filter(([, v]) => v.bron === 'geschat').map(([k]) => veldNaam(k));
   const t = (status: PlaneisStatus, toelichting: string) => ({ status, toelichting });
   const ontbrekend = (velden: [string, unknown][]) => velden.filter(([, v]) => !v).map(([n]) => n);
 
@@ -113,7 +114,8 @@ export function toetsPlaneisen(project: Project, klant: Klant | null, plan: Plan
     't-ondergrond': opties.ondergrond === 'luchtfoto' ? t('handmatig', 'Maatregeltekening op luchtfoto: Den Haag en ’s-Hertogenbosch weigeren dat. Kies BGT of kaart, tenzij deze wegbeheerder luchtfoto accepteert.')
       : t('voldaan', `Maatregeltekening op ${opties.ondergrond === 'bgt' || !opties.ondergrond ? 'BGT' : 'topografische kaart'}.`),
     't-werkvak': getekend ? t('voldaan', `Werkvak als rood vlak, ${Math.round(fu.werkvakLengte)} x ${fu.fase.werkvakBreedte} m; veiligheidsruimte ${fu.ruimte.veiligheidsruimte} m in dwarsprofiel en maatvoering.`) : t('ontbreekt', 'Werkvak is niet getekend.'),
-    't-parkeren': fu.ruimte.parkeer.inname > 0 ? (borden.has('E1') ? t('voldaan', 'Tijdelijk parkeerverbod (E1) staat op de tekening.') : t('ontbreekt', 'Parkeerstrook wordt ingenomen, maar bord E1 ontbreekt op de tekening.')) : t('n.v.t.', 'Geen parkeerplaatsen geraakt.'),
+    't-parkeren': fu.ruimte.parkeer.inname > 0 ? (borden.has('E1') ? t('voldaan', 'Tijdelijk parkeerverbod (E1) staat op de tekening.') : t('ontbreekt', 'Parkeerstrook wordt ingenomen, maar bord E1 ontbreekt op de tekening.'))
+      : borden.has('E1') ? t('voldaan', 'Tijdelijk parkeerverbod (E1) met periode op het onderbord staat op de tekening.') : t('n.v.t.', 'Geen parkeerplaatsen geraakt en geen parkeerverbod ingesteld.'),
     't-tekenhoofd': (() => {
       const m = ontbrekend([['projectnaam', project.naam], ['projectnummer', project.projectnummer], ['opsteller', project.opsteller], ['opdrachtgever', klant?.bedrijf]]);
       return m.length ? t('ontbreekt', `Niet ingevuld: ${m.join(', ')}.`) : t('voldaan', 'Project, projectnummer, opdrachtgever, opsteller, fase, versie met versietabel, datum, tekeningnummer, bladnummer, schaal en akkoordvak wegbeheerder staan in het tekenhoofd.');

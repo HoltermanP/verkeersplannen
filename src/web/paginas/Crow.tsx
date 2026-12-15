@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { NavLink, useParams } from 'react-router-dom';
 import { CROW96B_EDITIE, crowStandaard, pasCrowToe, type CrowInvulling, type CrowRegel } from '../../core';
 import { api } from '../api';
 import { Melding } from '../ui';
+import { CrowFiguren } from './CrowFiguren';
 
 const LABELS: Record<string, string> = {
   veiligheidsruimteZijdelings: 'veiligheidsruimte zijdelings (m)', voorwaarschuwingAfstand: 'afstand voorwaarschuwing (m)', bakenAfstandLangs: 'bakenafstand langs werkvak (m)',
@@ -9,16 +11,32 @@ const LABELS: Record<string, string> = {
 };
 const leesbaar = (sleutel: string) => sleutel.replace(/: (\w+)$/, (_, k: string) => `: ${LABELS[k] ?? k.replace(/([A-Z])/g, ' $1').toLowerCase()}`);
 
-/** Invulscherm voor de CROW 96b-regelset: waarde, vindplaats en afvinken per regel, met de publicatie ernaast. */
+/** CROW 96b: voorbeeldfiguren met eisen per maatregel, en het invulscherm van de regelset. */
 export function Crow() {
+  const { '*': tab = '' } = useParams();
+  const regelset = tab === 'regelset';
+  return (
+    <div className="pagina">
+      <h1>CROW 96b</h1>
+      <nav className="tabs">
+        <NavLink to="/crow" end className={regelset ? '' : 'actief'}>Figuren en eisen</NavLink>
+        <NavLink to="/crow/regelset" className={regelset ? 'actief' : ''}>Regelset toetsen</NavLink>
+      </nav>
+      {regelset ? <Regelset /> : <CrowFiguren />}
+    </div>
+  );
+}
+
+/** Invulscherm voor de CROW 96b-regelset: waarde, vindplaats en afvinken per regel, met de publicatie ernaast. */
+function Regelset() {
   const standaard = useMemo(() => crowStandaard(), []);
   const [inv, setInv] = useState<CrowInvulling | null>(null);
   const [status, setStatus] = useState<'' | 'gewijzigd' | 'opgeslagen'>('');
   const [fout, setFout] = useState('');
   const [alleenOpen, setAlleenOpen] = useState(false);
   useEffect(() => { api.crow().then(setInv).catch((e) => setFout(e.message)); }, []);
-  if (fout && !inv) return <div className="pagina"><Melding soort="fout">{fout}</Melding></div>;
-  if (!inv) return <div className="pagina">Laden...</div>;
+  if (fout && !inv) return <Melding soort="fout">{fout}</Melding>;
+  if (!inv) return <div>Laden...</div>;
 
   const huidig = (r: CrowRegel) => inv[r.sleutel] ?? { waarde: r.waarde, bron: r.bron, status: r.status, notitie: r.notitie };
   const zet = (r: CrowRegel, v: Partial<CrowInvulling[string]>) => { setInv({ ...inv, [r.sleutel]: { ...huidig(r), ...v } }); setStatus('gewijzigd'); };
@@ -30,9 +48,9 @@ export function Crow() {
   const zichtbaar = standaard.filter((r) => !alleenOpen || huidig(r).status !== 'geverifieerd');
 
   return (
-    <div className="pagina">
+    <div>
       <div className="rij tussen">
-        <h1>CROW 96b-regelset toetsen</h1>
+        <h2 style={{ margin: 0 }}>Regelset toetsen</h2>
         <div className="rij">
           {status === 'opgeslagen' && <span className="hint">Opgeslagen; nieuwe berekeningen gebruiken deze waarden</span>}
           <button className="primair" disabled={status !== 'gewijzigd'} onClick={bewaar}>Opslaan</button>

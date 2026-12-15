@@ -6,6 +6,28 @@ export interface BordInhoud { tekst?: string; nummer?: string; pijl?: 'rechtdoor
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const GEEL = '#ffd400';
 
+/** Tekstbord: lange tekst op twee regels en het bord zo breed als de langste regel, zodat de tekst leesbaar blijft. */
+function tekstbord(s: number, tekst: string, vulling: string, rand: string, inkt: string): { inner: string; w: number; h: number } {
+  let regels = [tekst];
+  if (tekst.length > 12 && tekst.includes(' ')) {
+    const woorden = tekst.split(' ');
+    let beste = 1;
+    for (let i = 1; i < woorden.length; i++) {
+      const langste = (n: number) => Math.max(woorden.slice(0, n).join(' ').length, woorden.slice(n).join(' ').length);
+      if (langste(i) < langste(beste)) beste = i;
+    }
+    regels = [woorden.slice(0, beste).join(' '), woorden.slice(beste).join(' ')];
+  }
+  const fs = s * 0.2, lh = fs * 1.2;
+  const w = Math.max(s * 1.6, Math.max(...regels.map((r) => r.length)) * fs * 0.72 + fs * 1.5);
+  const hBord = regels.length * lh + fs * 0.9, y0 = (s - hBord) / 2;
+  return {
+    w, h: s,
+    inner: `<rect x="1" y="${y0}" width="${w - 2}" height="${hBord}" rx="1.5" fill="${vulling}" stroke="${rand}" stroke-width="1"/>`
+      + regels.map((r, i) => `<text x="${w / 2}" y="${y0 + fs * 0.45 + (i + 1) * lh - lh * 0.25}" font-size="${fs}" font-family="Arial" font-weight="bold" fill="${inkt}" text-anchor="middle">${esc(r)}</text>`).join(''),
+  };
+}
+
 /** Bord zonder onderbord: inhoud en afmeting in SVG-eenheden. */
 function bordBasis(s: number, code: string | undefined, label: string | undefined, inhoud: BordInhoud): { inner: string; w: number; h: number } {
   const b = code ? BORDEN[code] : undefined;
@@ -48,9 +70,9 @@ function bordBasis(s: number, code: string | undefined, label: string | undefine
     case 'vierkant':
       return { w: s, h: s, inner: `<rect x="2" y="2" width="${s - 4}" height="${s - 4}" fill="#1a5fb4" stroke="#fff" stroke-width="1.5"/><text x="${s / 2}" y="${s / 2 + 4}" font-size="11" font-family="Arial" font-weight="bold" fill="#fff" text-anchor="middle">${esc(tekst)}</text>` };
     case 'rechthoek-blauw':
-      return { w: s * 1.6, h: s, inner: `<rect x="1" y="${s * 0.3}" width="${s * 1.6 - 2}" height="${s * 0.4}" fill="#1a5fb4" stroke="#fff"/><text x="${s * 0.8}" y="${s * 0.56}" font-size="5" font-family="Arial" font-weight="bold" fill="#fff" text-anchor="middle">${esc(tekst)}</text>` };
+      return tekstbord(s, tekst, '#1a5fb4', '#fff', '#fff');
     default:
-      return { w: s * 1.8, h: s, inner: `<rect x="1" y="${s * 0.2}" width="${s * 1.8 - 2}" height="${s * 0.6}" fill="${GEEL}" stroke="#111" stroke-width="1"/><text x="${s * 0.9}" y="${s * 0.56}" font-size="${tekst.length > 12 ? 4.2 : 5.5}" font-family="Arial" font-weight="bold" text-anchor="middle">${esc(tekst)}</text>` };
+      return tekstbord(s, tekst, GEEL, '#111', '#111');
   }
 }
 

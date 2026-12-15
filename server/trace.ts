@@ -60,7 +60,7 @@ export function registreerTrace(app: FastifyInstance) {
   });
 
   // Wijzigen van naam, tracé, projectgegevens en methodes per kruising.
-  interface Wijziging { naam?: string; klantId?: string | null; lijn?: LngLat[]; bron?: Trace['bron']; invoer?: TraceInvoer; methodes?: Record<string, KruisingMethode> }
+  interface Wijziging { naam?: string; klantId?: string | null; omschrijving?: string; lijn?: LngLat[]; bron?: Trace['bron']; invoer?: TraceInvoer; methodes?: Record<string, KruisingMethode> }
   app.put<{ Params: { id: string }; Body: Wijziging }>('/api/traces/:id', async (req, rep) => {
     const g = ik();
     const t = traces.een(req.params.id);
@@ -69,6 +69,7 @@ export function registreerTrace(app: FastifyInstance) {
     return transactie(() => {
       if (b.naam !== undefined && b.naam.trim() && b.naam !== t.naam) { log(t.id, g, 'gewijzigd', 'naam', t.naam, b.naam); t.naam = b.naam.trim(); }
       if (b.klantId !== undefined) t.klantId = b.klantId;
+      if (b.omschrijving !== undefined) t.omschrijving = String(b.omschrijving).slice(0, 2000);
       if (b.invoer) {
         const fout = controleerInvoer(b.invoer);
         if (fout) return rep.code(400).send({ fout });

@@ -29,6 +29,15 @@ export interface PlaatsingInvoer {
   periode?: { start: string; eind: string };
 }
 
+/** Zijdelingse afstand (m, vanaf de werkvaklijn richting rijbaan) van de rijbaanrand aan de werkzijde en aan de overzijde. */
+export function rijbaanRanden(fase: Pick<Fase, 'werkvakBreedte' | 'positie'>, ruimte: RuimteResultaat, rijbaan: number) {
+  const wb = fase.werkvakBreedte;
+  const randWerkzijde = ruimte.werkInRijbaan && ruimte.rijbaan.inname > 0
+    ? -(wb / 2) + Math.max(0, wb - ruimte.rijbaan.inname + ruimte.veiligheidsruimte)
+    : wb / 2 + ruimte.parkeer.rest + (ruimte.fiets.voorziening === 'vrijliggend fietspad' ? ruimte.fiets.rest : 0) + (fase.positie === 'berm' ? ruimte.berm.rest : 0);
+  return { randWerkzijde, randOverzijde: randWerkzijde + rijbaan };
+}
+
 export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, profiel, periode }: PlaatsingInvoer): Symbool[] {
   if (fase.werkvak.length < 2) return [];
   const lijn = Lijn.vanWGS(fase.werkvak);
@@ -39,10 +48,7 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
   const t = fase.zijde === 'links' ? -1 : 1; // richting van werkvak naar rijbaan
   const rijbaan = omgeving.profiel.rijbaanBreedte.waarde;
   // offset (vanaf werkvaklijn) van de rand van de rijbaan aan de werkzijde
-  const randWerkzijde = ruimte.werkInRijbaan && ruimte.rijbaan.inname > 0
-    ? -(wb / 2) + Math.max(0, wb - ruimte.rijbaan.inname + ruimte.veiligheidsruimte)
-    : wb / 2 + ruimte.parkeer.rest + (ruimte.fiets.voorziening === 'vrijliggend fietspad' ? ruimte.fiets.rest : 0) + (fase.positie === 'berm' ? ruimte.berm.rest : 0);
-  const randOverzijde = randWerkzijde + rijbaan;
+  const { randWerkzijde, randOverzijde } = rijbaanRanden(fase, ruimte, rijbaan);
   const out: Symbool[] = [];
   // Buiten het werkvak volgt de plaatsing het wegverloop (fase.aanloop) en houdt op waar de weg ophoudt.
   const plek = geleiding(fase.werkvak, fase.aanloop);
@@ -160,7 +166,8 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
     zet('bord', L + 25, randWerkzijde - 0.8, { code: 'WIU-OML-F' });
   }
   if (keuze.fiets === 'F3') {
-    const buiten = randWerkzijde + profiel.fietserMinBreedteEenrichting + 0.3;
+    // het tijdelijke fietspad ligt eerst op wat er van de parkeerstrook over is, daarna pas op de rijbaan
+    const buiten = randWerkzijde - ruimte.parkeer.rest + profiel.fietserMinBreedteEenrichting + 0.3;
     for (let s = -5; s <= L + 5; s += 2) zet('barrier', s, buiten);
   }
   // ---------- Bereikbaarheid ----------

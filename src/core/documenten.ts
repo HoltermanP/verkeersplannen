@@ -98,7 +98,7 @@ export function toelichting(project: Project, plan: PlanUitwerking, fu: FaseUitw
 
   s.push({
     kop: 'Afgewogen alternatieven',
-    punten: alternatieven.map((k) => `${k.maatregel.naam}: ${k.haalbaar ? 'haalbaar' : 'niet haalbaar'}. ${k.redenen.join(' ')}${k.nadelen.length ? ' Nadelen: ' + k.nadelen.join(', ').toLowerCase() + '.' : ''}`),
+    punten: alternatieven.map((k) => `${k.maatregel.naam}: ${k.haalbaar ? 'haalbaar' : 'niet haalbaar'}. ${k.redenen.join(' ')}${k.nadelen.length ? ' Nadelen: ' + k.nadelen.map((n) => (/^[A-Z][a-z]/.test(n) ? n[0].toLowerCase() + n.slice(1) : n)).join(', ') + '.' : ''}`),
     alineas: alternatieven.length ? [] : ['Geen: het werk heeft geen invloed op de rijbaan.'],
   });
 
@@ -417,6 +417,7 @@ export function tekeningOpmerkingen(plan: PlanUitwerking, fu: FaseUitwerking): s
     a === 'A6' ? `Hulpdiensten: doorgang van ${m(pw.hulpdienstVrijeBreedte)} breed en ${m(pw.hulpdienstVrijeHoogte)} hoog regelen of de omleiding melden bij de veiligheidsregio.`
       : `Hulpdiensten: vrije doorgang ${m(a === 'A0' ? fu.ruimte.rijbaan.origineel : fu.ruimte.restRijbaan)} (eis ${m(pw.hulpdienstVrijeBreedte)} breed, ${m(pw.hulpdienstVrijeHoogte)} hoog).`,
     `CROW 96b-figuur: ${crowNummer(a).startsWith('CROW') ? '........ (in te vullen)' : crowNummer(a)}.`,
+    ...(['A0', 'A1'].includes(a) ? [] : ['Akkoord hulpdiensten (naam, datum): ........................']),
     fouten.length ? `Afwijkingen van de gehanteerde eisen: ${fouten.map((f) => `${f.titel} (${f.toelichting})`).join('; ')}.` : 'Geen afwijkingen van de gehanteerde eisen.',
   ];
 }

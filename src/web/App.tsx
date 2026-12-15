@@ -61,7 +61,7 @@ export function App() {
           <Route path="/facturen" element={<Facturen />} />
           <Route path="/tarieven" element={<Tarieven />} />
           <Route path="/profielen" element={<Profielen />} />
-          <Route path="/crow" element={<Crow />} />
+          <Route path="/crow/*" element={<Crow />} />
           <Route path="/over" element={<Over />} />
         </Routes>
         )}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { importeerTrace, lengteWGS, type LngLat, type TraceInvoer } from '../../core';
+import { importeerTrace, lengteWGS, type Klant, type LngLat, type TraceInvoer } from '../../core';
+import { api } from '../api';
 import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
 import { AdresZoeker, Getal, Melding, Veld } from '../ui';
 import type { TraceTabProps } from '../paginas/TracePagina';
@@ -11,6 +12,15 @@ export function ImportTab({ plan, wijzig }: TraceTabProps) {
   const [fout, setFout] = useState('');
   const [invoer, setInvoer] = useState<TraceInvoer>(trace.invoer);
   const timer = useRef(0);
+  const [klanten, setKlanten] = useState<Klant[]>([]);
+  const [omschrijving, setOmschrijving] = useState(trace.omschrijving ?? '');
+  const timerTekst = useRef(0);
+  useEffect(() => { api.klanten().then(setKlanten).catch(() => {}); }, []);
+  const zetOmschrijving = (v: string) => {
+    setOmschrijving(v);
+    clearTimeout(timerTekst.current);
+    timerTekst.current = window.setTimeout(() => wijzig({ omschrijving: v }).catch((e) => setFout(e.message)), 700);
+  };
   useEffect(() => { if (trace.lijn.length >= 2) setTimeout(() => kaart.current?.zoomNaar(trace.lijn), 400); }, [trace.id, trace.lijn]);
 
   const zet = (v: Partial<TraceInvoer>) => {
@@ -66,6 +76,18 @@ export function ImportTab({ plan, wijzig }: TraceTabProps) {
               <button onClick={() => setTekenen({ soort: 'lijn', doel: 'trace' })}>{lengte ? 'Opnieuw tekenen' : 'Tekenen op de kaart'}</button>
             </div>
           <p className="hint">GeoJSON, KML of DXF (ASCII), in RD New of WGS84. De lijn is de hartlijn van de sleuf, in de richting waarin het werk voortschrijdt.</p>
+        </div>
+        <div className="kaartje">
+          <h3>Opdrachtgever en werk</h3>
+          <Veld label="Opdrachtgever / uitvoerder" hint="Komt in het tekenhoofd en in de toelichting, met contactpersoon en 24/7-nummer. Beheer de gegevens onder Klanten.">
+            <select value={trace.klantId ?? ''} onChange={(e) => wijzig({ klantId: e.target.value || null }).catch((x) => setFout(x.message))}>
+              <option value="">Kies een klant...</option>
+              {klanten.map((k) => <option key={k.id} value={k.id}>{k.bedrijf}</option>)}
+            </select>
+          </Veld>
+          <Veld label="Omschrijving van het werk" hint="Wat wordt er aangelegd en waarom; komt in de toelichting voor de wegbeheerder.">
+            <textarea rows={3} value={omschrijving} placeholder="Bijv. aanleg van een 20 kV-kabelverbinding tussen station A en B, in open ontgraving in de berm en het trottoir." onChange={(e) => zetOmschrijving(e.target.value)} />
+          </Veld>
         </div>
         <fieldset className="kaartje" style={{ border: 'none' }}>
           <h3>Projectgegevens</h3>

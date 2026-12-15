@@ -147,3 +147,14 @@ table.crow td:nth-child(4) { min-width: 190px; } table.crow td:nth-child(1) { mi
 
 tr.klikbaar { cursor: pointer; }
 tr.klikbaar:hover td { background: rgba(0, 0, 0, 0.03); }
+
+/* CROW 96b: voorbeeldfiguren */
+.crow-figuur { scroll-margin-top: 12px; }
+.crow-tekening { border: 1px solid var(--rand); border-radius: 8px; overflow: hidden; background: #fff; margin: 8px 0 4px; }
+.crow-tekening svg { display: block; }
+.crow-onder { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 18px; }
+.crow-onder h3 { margin: 10px 0 6px; font-size: 14px; }
+.crow-borden { list-style: none; margin: 0; padding: 0; }
+.crow-borden li { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+.crow-borden li > span:first-child { width: 48px; display: flex; justify-content: center; flex: none; }
+@media (max-width: 900px) { .crow-onder { grid-template-columns: 1fr; } }

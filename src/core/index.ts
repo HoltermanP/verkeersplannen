@@ -43,4 +43,6 @@ export * from './trace/knelpunten';
 export * from './trace/fasering';
 export * from './trace/verwerk';
 export * from './trace/tekening';
+export * from './trace/toelichting';
 export * from './aanloop';
+export * from './crowfiguur';

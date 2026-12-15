@@ -44,6 +44,8 @@ export interface Trace {
   naam: string;
   projectnummer: string;
   klantId: string | null;
+  /** Wat het werk is, voor de toelichting bij de aanvraag. */
+  omschrijving?: string;
   aangemaakt: string;
   gewijzigd: string;
   opsteller: { id: string; naam: string };
