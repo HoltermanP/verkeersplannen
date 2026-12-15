@@ -14,6 +14,11 @@ export interface Gebruiker {
 export interface TraceInvoer {
   /** Breedte van de sleuf in meter. */
   sleufBreedte: number;
+  /**
+   * Werkruimte naast de sleuf in meter (uitkomende grond, loopruimte, materieel), gelijk verdeeld aan weerszijden van de sleuf.
+   * Sleuf en werkruimte samen zijn het werkvak waar de afzetting omheen komt. Ontbreekt de waarde (ouder plan), dan geldt WERKRUIMTE_STANDAARD.
+   */
+  werkruimte?: number;
   /** Zijde van de weg waar de sleuf ligt, gezien in de tekenrichting van het tracé. Controlewaarde naast de meting uit de BGT. */
   zijde: 'links' | 'rechts';
   /** Verwachte dagproductie in meter sleuf per werkdag. */
@@ -46,8 +51,13 @@ export const kuipMaten = (i: TraceInvoer) => ({
   kuipBreedte: i.kuipBreedte ?? KUIP_STANDAARD.kuipBreedte,
 });
 
+/** Standaard werkruimte naast de sleuf: aanname van de app (ca. 0,8 m uitkomende grond en 0,6 m loopruimte), per project aan te passen. */
+export const WERKRUIMTE_STANDAARD = 1.4;
+/** Breedte van het werkvak langs het tracé: sleuf plus werkruimte. */
+export const werkvakBreedte = (i: Pick<TraceInvoer, 'sleufBreedte' | 'werkruimte'>) => Math.round((i.sleufBreedte + Math.max(0, i.werkruimte ?? WERKRUIMTE_STANDAARD)) * 100) / 100;
+
 export const standaardInvoer = (vandaag = new Date().toISOString().slice(0, 10)): TraceInvoer => ({
-  sleufBreedte: 0.6, zijde: 'rechts', dagproductie: 100, startdatum: vandaag, maxWerkvakLengte: 100, standaardMethode: 'open',
+  sleufBreedte: 0.6, werkruimte: WERKRUIMTE_STANDAARD, zijde: 'rechts', dagproductie: 100, startdatum: vandaag, maxWerkvakLengte: 100, standaardMethode: 'open',
   afsluitingToegestaan: false, afstandSchoolZorg: 200, afstandBushalte: 50, dagenPerKruising: 1, dagenPerBoring: 2, ...KUIP_STANDAARD,
 });
 

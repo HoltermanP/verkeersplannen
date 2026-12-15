@@ -1,9 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { LngLatBounds, Map as MLMap, Marker, NavigationControl, ScaleControl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Lijn, maakMaatOpmaak, naarWGS, OMLEIDING_KLEUR, type LngLat, type Maat, type P2, type PuntObject, type Symbool, type SymboolType } from '../core';
+import { Lijn, maakMaatOpmaak, maatTekst, naarWGS, OMLEIDING_KLEUR, type LngLat, type Maat, type P2, type PuntObject, type Symbool, type SymboolType, type VrijeRuimteStrook } from '../core';
 import { ONDERGRONDEN, type Ondergrond } from './pdok';
-import { maatSvg } from './maatsvg';
+import { dwarsmaatSvg, maatSvg } from './maatsvg';
 import { symboolSvg } from './symboolgrafiek';
 
 export interface WerkvakLaag { id: string; naam: string; lijn: LngLat[]; breedte: number; actief: boolean }
@@ -18,6 +18,8 @@ export interface KaartProps {
   /** Maatketting over de tekening; kant 1 = rechts van de tekenrichting. */
   maten?: Maat[];
   maatKant?: 1 | -1;
+  /** Vrije ruimte tussen werkruimte en langsafzetting: strook met dwarsmaat. */
+  vrijeRuimte?: VrijeRuimteStrook[];
   geselecteerd?: string | null;
   punten?: PuntObject[];
   gebieden?: { id: string; naam: string; polygoon: LngLat[] }[];
@@ -112,7 +114,7 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
     m.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-left');
     m.on('load', () => {
       const lagen = () => {
-        for (const id of ['werkvak-vlak', 'werkvak-lijn', 'omleiding', 'omleiding-vracht', 'tekenen', 'tekenen-punten', 'poi', 'gebieden', 'vrije-lijnen', 'vrije-punten']) {
+        for (const id of ['werkvak-vlak', 'werkvak-lijn', 'vrije-ruimte', 'omleiding', 'omleiding-vracht', 'tekenen', 'tekenen-punten', 'poi', 'gebieden', 'vrije-lijnen', 'vrije-punten']) {
           if (!m.getSource(id)) m.addSource(id, { type: 'geojson', data: leeg });
         }
         const add = (l: Parameters<MLMap['addLayer']>[0]) => { if (!m.getLayer(l.id)) m.addLayer(l); };
@@ -120,6 +122,8 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
         add({ id: 'gebieden-rand', type: 'line', source: 'gebieden', paint: { 'line-color': '#7b2cbf', 'line-width': 2, 'line-dasharray': [2, 1] } });
         add({ id: 'werkvak-vlak', type: 'fill', source: 'werkvak-vlak', paint: { 'fill-color': ['case', ['get', 'actief'], '#e01b24', '#f5a3a3'], 'fill-opacity': 0.45 } });
         add({ id: 'werkvak-lijn', type: 'line', source: 'werkvak-lijn', paint: { 'line-color': ['case', ['get', 'actief'], '#a51d2d', '#c87070'], 'line-width': 2, 'line-dasharray': [3, 2] } });
+        add({ id: 'vrije-ruimte-vlak', type: 'fill', source: 'vrije-ruimte', paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.9 } });
+        add({ id: 'vrije-ruimte-rand', type: 'line', source: 'vrije-ruimte', paint: { 'line-color': '#0b2e59', 'line-width': 1.2, 'line-dasharray': [2, 2] } });
         add({ id: 'omleiding', type: 'line', source: 'omleiding', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': OMLEIDING_KLEUR.alle, 'line-width': 6, 'line-opacity': 0.85 } });
         add({ id: 'omleiding-vracht', type: 'line', source: 'omleiding-vracht', layout: { 'line-join': 'round' }, paint: { 'line-color': OMLEIDING_KLEUR.vracht, 'line-width': 3, 'line-dasharray': [2.5, 1.5] } });
         add({ id: 'poi', type: 'circle', source: 'poi', paint: { 'circle-radius': 6, 'circle-color': ['match', ['get', 'soort'], 'bushalte', '#1a5fb4', 'school', '#26a269', 'kinderopvang/onderwijs', '#26a269', 'onderwijs (BAG)', '#26a269', '#c01c28'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
@@ -220,6 +224,7 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
       return poly ? [{ type: 'Feature', properties: { actief: w.actief, naam: w.naam }, geometry: { type: 'Polygon', coordinates: [poly] } } as GeoJSON.Feature] : [];
     }));
     zet('werkvak-lijn', wv.filter((w) => w.lijn.length >= 2).map((w) => ({ type: 'Feature', properties: { actief: w.actief }, geometry: { type: 'LineString', coordinates: w.lijn } })));
+    zet('vrije-ruimte', (props.vrijeRuimte ?? []).map((v) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [v.vlak] } })));
     zet('omleiding', (props.omleidingen ?? []).filter((l) => l.length >= 2).map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l } })));
     zet('omleiding-vracht', (props.omleidingenVracht ?? []).filter((l) => l.length >= 2).map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l } })));
     zet('poi', (props.punten ?? []).filter((p) => p.positie).map((p) => ({ type: 'Feature', properties: { naam: p.naam, soort: p.soort }, geometry: { type: 'Point', coordinates: p.positie! } })));
@@ -230,7 +235,7 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
     const ring = props.tekenen?.soort === 'polygoon' && tp.length >= 3 ? [...tp, tp[0]] : tp;
     zet('tekenen', ring.length >= 2 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }] : []);
     zet('tekenen-punten', tp.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } })));
-  }, [geladen, props.werkvakken, props.omleidingen, props.omleidingenVracht, props.punten, props.gebieden, props.lijnen, props.markeringen, tekenPunten, props.tekenen]);
+  }, [geladen, props.werkvakken, props.vrijeRuimte, props.omleidingen, props.omleidingenVracht, props.punten, props.gebieden, props.lijnen, props.markeringen, tekenPunten, props.tekenen]);
 
   // Maatketting: opnieuw opmaken bij elke kaartbeweging, want de opmaak is in schermpixels
   useEffect(() => {
@@ -238,20 +243,22 @@ export const Kaart = forwardRef<KaartHandle, KaartProps>(function Kaart(props, r
     if (!m || !geladen || !svg) return;
     const teken = () => {
       // ver uitgezoomd is de ketting niet leesbaar: dan niet tonen
-      if (!toonMaten || !props.maten?.length || m.getZoom() < 16.5) { svg.innerHTML = ''; return; }
       const px = (p: LngLat): P2 => { const q = m.project(p); return [q.x, q.y]; };
+      // dwarsmaat van de vrije ruimte: te smal voor een maatlijn met pijlen, dus een label met aanhaallijn
+      const dwars = !toonMaten || m.getZoom() < 17.5 ? '' : (props.vrijeRuimte ?? []).map((v) => dwarsmaatSvg(px(v.maat[0]), px(v.maat[1]), `vrije ruimte ${maatTekst(v.meter)}`)).join('');
+      if (!toonMaten || !props.maten?.length || m.getZoom() < 16.5) { svg.innerHTML = dwars; return; }
       const meet = document.createElement('canvas').getContext('2d')!;
       meet.font = `700 11px ${getComputedStyle(svg).fontFamily}`;
       svg.innerHTML = maatSvg(maakMaatOpmaak(props.maten.map((x) => ({ ...x, lijn: x.lijn.map(px) })), {
         u: 3.6, kant: props.maatKant ?? 1, tekstBreedte: (t) => meet.measureText(t).width,
         mijd: (props.symbolen ?? []).filter((s) => s.type !== 'tekst').map((s) => px(s.positie)),
-      }));
+      })) + dwars;
     };
     teken();
     m.on('move', teken);
     m.on('resize', teken);
     return () => { m.off('move', teken); m.off('resize', teken); };
-  }, [geladen, toonMaten, props.maten, props.maatKant, props.symbolen]);
+  }, [geladen, toonMaten, props.maten, props.maatKant, props.symbolen, props.vrijeRuimte]);
 
   // Symbolen als markers
   useEffect(() => {

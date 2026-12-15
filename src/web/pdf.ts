@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { Map as MLMap, LngLatBounds, type StyleSpecification } from 'maplibre-gl';
 import {
-  maakMaatOpmaak, maatvoering, type Maat, type MaatOpmaak,
+  maakMaatOpmaak, maatTekst, maatvoering, vrijeRuimteStroken, type Maat, type MaatOpmaak, type VrijeRuimteStrook,
   aanvraaggegevens, afstandTekst, bbox, datumKort, periodeTekst, BORDEN, OMLEIDING_BORDCODES, routeNummer, bewonersbriefInhoud, OMLEIDING_KLEUR, omleidingLijnen, routeRegel, checklistUitvoering, Lijn, maatregel, maatvoeringLangs, middenpunt, naarWGS, PROFIEL_LABELS, stakeholders, symboolOmschrijving,
   tekeningOpmerkingen, toelichting, toetsPlaneisen, werktype, type FaseUitwerking, type Klant, type LngLat, type PlanUitwerking, type Project, type Sectie, type Symbool,
 } from '../core';
@@ -33,7 +33,7 @@ export interface Opname { beeld: string; px: { w: number; h: number }; project: 
 const SCHALEN = [100, 200, 250, 500, 750, 1000, 1500, 2000, 2500, 5000, 7500, 10000, 15000, 20000, 25000, 50000];
 
 /** Maak een kaartopname buiten beeld met de gekozen ondergrond, werkvakken en omleiding. */
-export async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkvakken: { lijn: LngLat[]; breedte: number }[]; omleidingen: LngLat[][]; omleidingenVracht?: LngLat[][] }, px = { w: 1800, h: 1150 }, extra: { maxZoom?: number; padding?: number; hartlijn?: boolean; pixelRatio?: number; lijnen?: { lijn: LngLat[]; kleur: string; breedte?: number }[]; punten?: { positie: LngLat; kleur: string }[]; /** mm op papier per kaartpixel: de kaart wordt dan op een ronde schaal gezet. */ mmPerPx?: number } = {}): Promise<Opname> {
+export async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: { werkvakken: { lijn: LngLat[]; breedte: number }[]; omleidingen: LngLat[][]; omleidingenVracht?: LngLat[][]; /** Vrije ruimte tussen werkruimte en langsafzetting, als witte strook met stippellijn. */ vrijeRuimte?: LngLat[][] }, px = { w: 1800, h: 1150 }, extra: { maxZoom?: number; padding?: number; hartlijn?: boolean; pixelRatio?: number; lijnen?: { lijn: LngLat[]; kleur: string; breedte?: number }[]; punten?: { positie: LngLat; kleur: string }[]; /** mm op papier per kaartpixel: de kaart wordt dan op een ronde schaal gezet. */ mmPerPx?: number } = {}): Promise<Opname> {
   const div = document.createElement('div');
   Object.assign(div.style, { position: 'fixed', left: '-20000px', top: '0', width: px.w + 'px', height: px.h + 'px', background: '#fff' });
   document.body.appendChild(div);
@@ -70,6 +70,11 @@ export async function kaartOpname(pts: LngLat[], ondergrond: Ondergrond, lagen: 
     m.addSource('wv', { type: 'geojson', data: { type: 'FeatureCollection', features: vlakken } });
     m.addLayer({ id: 'wv', type: 'fill', source: 'wv', paint: { 'fill-color': '#e01b24', 'fill-opacity': 0.4 } });
     m.addLayer({ id: 'wv-r', type: 'line', source: 'wv', paint: { 'line-color': '#a51d2d', 'line-width': 2 } });
+    if (lagen.vrijeRuimte?.length) {
+      m.addSource('vr', { type: 'geojson', data: { type: 'FeatureCollection', features: lagen.vrijeRuimte.map((v) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [v] } })) } });
+      m.addLayer({ id: 'vr', type: 'fill', source: 'vr', paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.9 } });
+      m.addLayer({ id: 'vr-r', type: 'line', source: 'vr', paint: { 'line-color': '#0b2e59', 'line-width': 1, 'line-dasharray': [2, 2] } });
+    }
     m.addSource('om', { type: 'geojson', data: { type: 'FeatureCollection', features: lagen.omleidingen.filter((l) => l.length >= 2).map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l } })) } });
     m.addLayer({ id: 'om', type: 'line', source: 'om', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': OMLEIDING_KLEUR.alle, 'line-width': 8, 'line-opacity': 0.85 } });
     m.addSource('omv', { type: 'geojson', data: { type: 'FeatureCollection', features: (lagen.omleidingenVracht ?? []).filter((l) => l.length >= 2).map((l) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l } })) } });
@@ -336,6 +341,28 @@ export function maatOpmaakPdf(doc: jsPDF, maten: Maat[], symbolen: Symbool[], op
   doc.setFont('helvetica', 'normal');
   const binnen = ([x, y]: [number, number]) => x > kader.x + 1 && y > kader.y + 1 && x < kader.x + kader.w - 1 && y < kader.y + kader.h - 1;
   return { ...opmaak, tekeningen: opmaak.tekeningen.filter((t) => t.lijn.every(binnen) && binnen([t.label.x, t.label.y])) };
+}
+
+/** Dwarsmaat van de vrije ruimte: label met aanhaallijn, want de maat zelf is op papier maar enkele millimeters. */
+export function tekenDwarsmaten(doc: jsPDF, stroken: VrijeRuimteStrook[], op: Opname, kader: Vak) {
+  const sx = kader.w / op.px.w, sy = kader.h / op.px.h;
+  const naarMm = (p: LngLat): [number, number] => { const [px, py] = op.project(p); return [kader.x + px * sx, kader.y + py * sy]; };
+  const kleur = [11, 46, 89] as const;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(7);
+  for (const s of stroken) {
+    const a = naarMm(s.maat[0]), b = naarMm(s.maat[1]);
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, r = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const tekst = `vrije ruimte ${maatTekst(s.meter)}`, w = doc.getTextWidth(tekst) + 2, h = 3.4;
+    const uit = 7 + Math.abs(r[0]) * w / 2 + Math.abs(r[1]) * h / 2;
+    const p: [number, number] = [b[0] + r[0] * uit, b[1] + r[1] * uit];
+    if (p[0] - w / 2 < kader.x + 1 || p[0] + w / 2 > kader.x + kader.w - 1 || p[1] - h / 2 < kader.y + 1 || p[1] + h / 2 > kader.y + kader.h - 1) continue;
+    doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.7); doc.line(a[0], a[1], p[0], p[1]);
+    doc.setDrawColor(...kleur); doc.setLineWidth(0.18); doc.line(a[0], a[1], p[0], p[1]);
+    doc.setFillColor(...kleur); doc.circle(a[0], a[1], 0.35, 'F'); doc.circle(b[0], b[1], 0.35, 'F');
+    doc.setFillColor(255, 255, 255); doc.rect(p[0] - w / 2, p[1] - h / 2, w, h, 'FD');
+    doc.setTextColor(...kleur); doc.text(tekst, p[0] - (w - 2) / 2, p[1] + 0.9);
+  }
+  doc.setDrawColor(0); doc.setTextColor(0); doc.setFillColor(0, 0, 0); doc.setFont('helvetica', 'normal');
 }
 
 export function tekenMaatvoering(doc: jsPDF, { tekeningen }: MaatOpmaak) {
@@ -644,11 +671,13 @@ export async function maakVerkeersplanPdf(project: Project, klant: Klant | null,
       const kader = { x: RAND, y: RAND, w: A3.w - 2 * RAND - legendaBreedte - 4, h: A3.h - 2 * RAND - 46 };
       const symbolenBinnen = f.symbolen.filter((s) => !['WIU-OML', 'WIU-AFGESLOTEN', 'WIU-TEKST', 'WIU-ROUTE', 'WIU-EINDE'].includes(s.code ?? ''));
       const pts = [...f.fase.werkvak, ...symbolenBinnen.map((s) => s.positie)];
-      const op = await kaartOpname(pts, opties.ondergrond, { werkvakken: [{ lijn: f.fase.werkvak, breedte: f.fase.werkvakBreedte }], omleidingen: [] }, { w: Math.round(kader.w * 5), h: Math.round(kader.h * 5) }, { mmPerPx: 0.2, padding: 130 });
+      const stroken = vrijeRuimteStroken(f.fase, f.ruimte.werkInRijbaan, f.keuze.auto);
+      const op = await kaartOpname(pts, opties.ondergrond, { werkvakken: [{ lijn: f.fase.werkvak, breedte: f.fase.werkvakBreedte }], omleidingen: [], vrijeRuimte: stroken.map((s) => s.vlak) }, { w: Math.round(kader.w * 5), h: Math.round(kader.h * 5) }, { mmPerPx: 0.2, padding: 130 });
       if (op.beeld) doc.addImage(op.beeld, 'JPEG', kader.x, kader.y, kader.w, kader.h);
       const maten = maatOpmaakPdf(doc, maatvoering(f.fase.werkvak, f.symbolen, f.fase.aanloop), f.symbolen, op, kader, f.fase.zijde === 'links' ? -1 : 1);
       const bezet = await tekenSymbolen(doc, f.symbolen, op, kader, { lijnen: [f.fase.werkvak], gereserveerd: [...maten.vrij, { x: kader.x + kader.w - 19, y: kader.y + 2, w: 14, h: 20 }, { x: kader.x + 2, y: kader.y + kader.h - 12, w: 62, h: 11 }] });
       tekenMaatvoering(doc, maten);
+      tekenDwarsmaten(doc, stroken, op, kader);
       straatnaamLabel(doc, f.omgeving.straatnaam.waarde, middenpunt(f.fase.werkvak), op, kader, bezet);
       doc.setLineWidth(0.4); doc.rect(kader.x, kader.y, kader.w, kader.h);
       const mmPerMeter = kader.w / (op.px.w * op.mpp);

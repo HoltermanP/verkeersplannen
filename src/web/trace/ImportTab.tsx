@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { importeerTrace, kuipMaten, lengteWGS, type Klant, type LngLat, type TraceInvoer } from '../../core';
+import { importeerTrace, kuipMaten, lengteWGS, WERKRUIMTE_STANDAARD, werkvakBreedte, type Klant, type LngLat, type TraceInvoer } from '../../core';
 import { api } from '../api';
 import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
 import { AdresZoeker, Getal, Melding, Veld } from '../ui';
@@ -93,6 +93,7 @@ export function ImportTab({ plan, wijzig }: TraceTabProps) {
           <h3>Projectgegevens</h3>
           <div className="raster">
             <Veld label="Sleufbreedte (m)"><Getal waarde={invoer.sleufBreedte} onChange={(n) => zet({ sleufBreedte: n })} min={0.1} /></Veld>
+            <Veld label="Werkruimte naast de sleuf (m)" hint={`Grond, loopruimte en materieel; werkvak ${String(werkvakBreedte(invoer)).replace('.', ',')} m breed`}><Getal waarde={invoer.werkruimte ?? WERKRUIMTE_STANDAARD} onChange={(n) => zet({ werkruimte: n })} stap={0.1} min={0} /></Veld>
             <Veld label="Zijde van de weg" hint="Gezien in de richting van het tracé">
               <select value={invoer.zijde} onChange={(e) => zet({ zijde: e.target.value as 'links' | 'rechts' })}><option value="rechts">Rechts</option><option value="links">Links</option></select>
             </Veld>

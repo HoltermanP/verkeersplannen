@@ -6,7 +6,7 @@ import type { Sectie } from '../documenten';
 import { CATALOGUS } from '../maatregelen';
 import { PLANEISEN, type PlaneisStatus, type PlaneisToets } from '../planeisen';
 import type { Klant } from '../types';
-import { geldendType, kuipMaten, moetHandmatig, typeCode, type Knelpunt, type Trace, type TraceFase, type Wegvak } from './types';
+import { geldendType, kuipMaten, moetHandmatig, typeCode, werkvakBreedte, type Knelpunt, type Trace, type TraceFase, type Wegvak } from './types';
 
 export interface Traceplan { trace: Trace; wegvakken: Wegvak[]; knelpunten: Knelpunt[]; fasen: TraceFase[] }
 
@@ -64,7 +64,7 @@ export function traceToelichting(plan: Traceplan, klant: Klant | null): Sectie[]
       ['Tracé', `${km(lengte)} in ${gemeenten.join(', ') || '-'}`],
       ['Straten', straten.length ? `${straten.slice(0, 25).join(', ')}${straten.length > 25 ? ` en ${straten.length - 25} andere` : ''}` : '-'],
       ['Wegbeheerder(s)', beheerders.join(', ')],
-      ['Sleuf', `${getal(i.sleufBreedte)} m breed, aan de ${i.zijde === 'links' ? 'linkerzijde' : 'rechterzijde'} van de weg (gezien in de richting van het tracé)`],
+      ['Sleuf', `${getal(i.sleufBreedte)} m breed, werkvak met werkruimte ${getal(werkvakBreedte(i))} m breed, aan de ${i.zijde === 'links' ? 'linkerzijde' : 'rechterzijde'} van de weg (gezien in de richting van het tracé)`],
       ['Werkwijze', `voortschrijdend werkvak van maximaal ${i.maxWerkvakLengte} m dat per werkdag ongeveer ${i.dagproductie} m opschuift; afzetting en bebording schuiven mee`],
       ['Wegkruisingen', `${tel('wegkruising open')} in open ontgraving, ${tel('perskuip')} boring(en) of persing(en) met pers- en ontvangstkuip${tel('perskuip') ? ` (${getal(kuipMaten(i).perskuipLengte)} en ${getal(kuipMaten(i).ontvangstkuipLengte)} m lang, ${getal(kuipMaten(i).kuipBreedte)} m breed, rondom afgezet met hekken)` : ''}`],
       ['Periode', fasen.length ? `${datum(fasen[0].van)} t/m ${datum(fasen[fasen.length - 1].tot)}, ${fasen.length} weekfasen; zie de faseringstabel` : `start ${datum(i.startdatum)}; fasering nog niet bepaald`],
@@ -154,7 +154,7 @@ export function toetsTraceEisen(plan: Traceplan, klant: Klant | null, vandaag = 
         : t('voldaan', 'Borden en afzetmateriaal staan als pictogram op de principe- en detailtekeningen, met legenda.'),
     't-fase': fasen.length ? t('voldaan', `Fasering per week (${periode}) op een eigen overzichtskaart en in de faseringstabel; elke detailtekening noemt fase en periode.`) : t('ontbreekt', 'De fasering is nog niet bepaald.'),
     't-ondergrond': t('voldaan', 'Principe- en detailtekeningen op BGT, overzichts- en omleidingskaarten op de topografische kaart.'),
-    't-werkvak': types.length ? t('voldaan', `Werkvak als rood vlak, ${getal(trace.invoer.sleufBreedte)} m breed en maximaal ${trace.invoer.maxWerkvakLengte} m lang; veiligheidsruimte in het dwarsprofiel.`) : t('ontbreekt', 'Er zijn nog geen maatregeltypes bepaald.'),
+    't-werkvak': types.length ? t('voldaan', `Werkvak als rood vlak, ${getal(werkvakBreedte(trace.invoer))} m breed (sleuf ${getal(trace.invoer.sleufBreedte)} m met werkruimte) en maximaal ${trace.invoer.maxWerkvakLengte} m lang; veiligheidsruimte in het dwarsprofiel.`) : t('ontbreekt', 'Er zijn nog geen maatregeltypes bepaald.'),
     't-parkeren': symbolen.some((x) => x.code === 'E1') ? t('voldaan', 'Tijdelijk parkeerverbod (E1) staat op de tekening.') : t('handmatig', 'De app stelt bij een tracé niet vast of er parkeervakken worden ingenomen. Loop het tracé na en teken waar nodig bord E1 in op de detailtekening.'),
     't-tekenhoofd': (() => {
       const m = ontbrekend([['projectnaam', trace.naam], ['projectnummer', trace.projectnummer], ['opsteller', trace.opsteller.naam], ['opdrachtgever', klant?.bedrijf]]);

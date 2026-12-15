@@ -28,6 +28,7 @@ export const tapi = {
 
   traces: () => vraag<TraceRegel[]>('/api/traces'),
   nieuw: (naam: string) => vraag<Trace>('/api/traces', post({ naam })),
+  uitBestand: (b: { bestandsnaam: string; pdf?: string; lijn?: LngLat[]; formaat?: string; meldingen?: string[]; naam?: string; klantId?: string | null; omschrijving?: string; invoer?: Partial<TraceInvoer>; afstandWegas?: number }) => vraag<Plan>('/api/traces/uit-bestand', post(b)),
   plan: (id: string) => vraag<Plan>(`/api/traces/${id}`),
   wijzig: (id: string, b: { naam?: string; klantId?: string | null; omschrijving?: string; lijn?: LngLat[]; bron?: Trace['bron']; invoer?: TraceInvoer; methodes?: Record<string, KruisingMethode> }) => vraag<Plan>(`/api/traces/${id}`, put(b)),
   archiveer: (id: string) => vraag(`/api/traces/${id}`, { method: 'DELETE' }),

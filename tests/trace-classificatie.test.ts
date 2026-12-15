@@ -3,11 +3,11 @@ import { genereerMaatregelen, legeIntake } from '../src/core';
 import { beslis, standaardBeslistabel, type Invoer } from '../src/core/trace/beslistabel';
 import { basisProfiel, classificeer, groepen, maakWegvakken, ruimteVanWegvak } from '../src/core/trace/classificatie';
 import { segmenteer } from '../src/core/trace/segmentatie';
-import { standaardInvoer, typeCode, type Beslisregel, type TraceInvoer } from '../src/core/trace/types';
+import { standaardInvoer, typeCode, werkvakBreedte, type Beslisregel, type TraceInvoer } from '../src/core/trace/types';
 import { hattemBrondata, hattemTrace, lijnX, rechteWeg, vlak, type WegOpties } from './trace-hulp';
 
 const regels = standaardBeslistabel();
-const invoer = (over: Partial<TraceInvoer> = {}): TraceInvoer => ({ ...standaardInvoer('2027-01-11'), ...over });
+const invoer = (over: Partial<TraceInvoer> = {}): TraceInvoer => ({ ...standaardInvoer('2027-01-11'), werkruimte: 0, ...over }); // werkvak = sleuf van 0,6 m, zoals gemeten in segmenteer hieronder
 /** Eén wegvak op de rechte testweg, met de sleuf op y meter van de wegas (negatief = rechts). */
 const wegvak = (y: number, weg: WegOpties = {}, lengte = 300) => segmenteer(lijnX(0, lengte, y), 0.6, 'rechts', rechteWeg({ lengte, ...weg })).wegvakken[0];
 let teller = 0;
@@ -113,7 +113,7 @@ describe('de beslistabel geeft dezelfde keuze als de bestaande regels in de app'
   it.each(gevallen)('%s', (_naam, y, weg, extra) => {
     const w = wegvak(y, weg);
     const inv = invoer(extra);
-    const r = ruimteVanWegvak(w.kenmerken, inv.sleufBreedte)!;
+    const r = ruimteVanWegvak(w.kenmerken, werkvakBreedte(inv))!;
     const intake = legeIntake();
     intake.duurWerkdagen = 5; // een tracé is altijd meerdaags werk
     intake.flexibiliteit.volledigeAfsluitingToegestaan = inv.afsluitingToegestaan;
@@ -154,5 +154,16 @@ describe('groeperen', () => {
     const opnieuw = maakWegvakken(ruw, invoer(), regels, eerst, id);
     expect(opnieuw[0].id).toBe(eerst[0].id);
     expect(opnieuw[0].override?.type.auto).toBe('A1');
+  });
+});
+
+describe('werkruimte naast de sleuf', () => {
+  it('rekent het werkvak als sleuf plus werkruimte en schuift daarmee dichter naar de rijbaan', () => {
+    expect(werkvakBreedte({ sleufBreedte: 0.6 })).toBe(2); // ouder plan zonder werkruimte: standaard 1,4 m
+    expect(werkvakBreedte({ sleufBreedte: 0.6, werkruimte: 0 })).toBe(0.6);
+    // sleuf 2 m uit de rijbaankant (as op y = -5, rijbaan tot y = -3)
+    const meet = (inv: TraceInvoer) => classificeer(segmenteer(lijnX(0, 300, -5), werkvakBreedte(inv), 'rechts', rechteWeg({ lengte: 300 })).wegvakken[0], inv, regels);
+    expect(meet(invoer({ werkruimte: 0 })).voorstel?.auto).toBe('A0'); // rand op 1,7 m: buiten de veiligheidsruimte van 1,35 m
+    expect(meet(invoer({ werkruimte: 1.4 })).voorstel?.auto).toBe('A1'); // rand op 1,0 m: 0,35 m inname van de rijbaan
   });
 });

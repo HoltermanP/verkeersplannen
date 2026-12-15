@@ -4,6 +4,7 @@ import { standaardBeslistabel } from '../src/core/trace/beslistabel';
 import { toetsTraceEisen, traceToelichting } from '../src/core/trace/toelichting';
 import { standaardInvoer, type BeslistabelVersie, type Trace } from '../src/core/trace/types';
 import { verwerkTrace } from '../src/core/trace/verwerk';
+import { MIN_WERKVAK_VOORBEELD } from '../src/core/crowfiguur';
 import { figuurSvg } from '../src/web/crowfiguursvg';
 import { symboolSvg } from '../src/web/symboolgrafiek';
 import { hattemBrondata, hattemTrace } from './trace-hulp';
@@ -38,6 +39,27 @@ describe('voorbeeldfiguren per maatregel', () => {
     expect(barriers.length).toBeGreaterThan(5);
     expect(Math.max(...barriers)).toBeLessThanOrEqual(f.randen.werkzijde + 0.01);
   });
+  it('zet de bakens op afstand van het werkvak: 0,85 m opzij en met bufferruimte ervoor en erna', () => {
+    for (const [snelheid, voor, na] of [[50, 10, 5], [80, 30, 15]] as const) {
+      const f = voorbeeldfiguur('A2', snelheid)!;
+      const [x0, y0] = naarRD(f.uitwerking.fase.werkvak[0]);
+      const wb = f.uitwerking.fase.werkvakBreedte;
+      const bakens = f.uitwerking.symbolen.filter((s) => s.type === 'baken').map((s) => { const [x, y] = naarRD(s.positie); return [x - x0, y - y0]; });
+      // geen baken dichter dan 0,85 m bij de rand van het werkvak, ook niet in de invoeging
+      const langs = bakens.filter(([x]) => x >= -0.01 && x <= 40.01);
+      expect(langs.length).toBeGreaterThan(3);
+      for (const [, y] of langs) expect(y - wb / 2).toBeCloseTo(0.85, 2);
+      // de invoeging is klaar op de bufferlengte vóór het werkvak, de uitloop begint pas de bufferlengte erna
+      const schuin = bakens.filter(([, y]) => y - wb / 2 > 0.86).map(([x]) => x);
+      expect(Math.max(...schuin.filter((x) => x < 0))).toBeLessThan(-voor);
+      expect(Math.min(...schuin.filter((x) => x > 40))).toBeGreaterThan(40 + na);
+      // en alles staat binnen de veiligheidsruimte waarmee de resterende rijbaan is berekend
+      expect(0.85).toBeLessThan(f.uitwerking.ruimte.veiligheidsruimte);
+    }
+  });
+  it('geeft elk voorbeeld een werkvak waarin gewerkt kan worden, ook tussen hekken', () => {
+    for (const f of voorbeeldfiguren(50)) expect(f.uitwerking.fase.werkvakBreedte, f.maatregel.id).toBeGreaterThanOrEqual(MIN_WERKVAK_VOORBEELD);
+  });
 });
 
 describe('logische plaats van borden', () => {
@@ -53,9 +75,9 @@ describe('logische plaats van borden', () => {
 
   it('zet voorrangsborden en verkeerslichten vóór de invoeging en aan de overzijde vlak voor het werkvak', () => {
     for (const id of ['A2', 'A3']) {
-      const f = voorbeeldfiguur(id, 50)!; // invoeging 20 m, werkvak 0-40 m
+      const f = voorbeeldfiguur(id, 50)!; // invoeging 20 m, buffer 10 m vóór en 5 m na, werkvak 0-40 m
       const wacht = f.uitwerking.symbolen.filter((s) => s.type === 'verkeerslicht' || s.code === 'F5' || s.code === 'F6').map((s) => station(f, s)).sort((a, b) => a - b);
-      expect(wacht, id).toEqual([-22, 52]);
+      expect(wacht, id).toEqual([-32, 57]);
     }
   });
   it('beëindigt de snelheidsbeperking voorbij het werkvak, voor beide richtingen', () => {
@@ -65,9 +87,9 @@ describe('logische plaats van borden', () => {
   });
   it('zet het inrijverbod bij de richting die wordt omgeleid', () => {
     const heen = voorbeeldfiguur('A5', 50)!;
-    expect(heen.uitwerking.symbolen.filter((s) => s.code === 'C2').map((s) => station(heen, s))).toEqual([-22]);
+    expect(heen.uitwerking.symbolen.filter((s) => s.code === 'C2').map((s) => station(heen, s))).toEqual([-32]);
     const terug = opnieuw('A5', 50, (f) => ({ ...f, omleidingRichting: 'terug' }));
-    expect(terug.uitwerking.symbolen.filter((s) => s.code === 'C2').map((s) => station(terug, s))).toEqual([52]);
+    expect(terug.uitwerking.symbolen.filter((s) => s.code === 'C2').map((s) => station(terug, s))).toEqual([57]);
   });
   it('houdt de volgorde van de borden aan als de weg binnen de voorwaarschuwingsafstand ophoudt', () => {
     // de weg begint 31 m vóór het werkvak op een kruising; de voorwaarschuwing hoort op 100 m

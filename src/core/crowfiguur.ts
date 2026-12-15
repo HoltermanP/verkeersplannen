@@ -3,7 +3,7 @@
 // die publicatie is niet in de app opgenomen (licentie). De eisen ernaast komen uit de regelset, met bron en status.
 
 import { aanloopUitLijn } from './aanloop';
-import { CROW96B, snelheidsKlasse, type CrowStatus, type CrowWaarde } from './crow96b';
+import { AFZETTING_HART, CROW96B, snelheidsKlasse, VEILIGHEIDSRUIMTE, type CrowStatus, type CrowWaarde } from './crow96b';
 import { naarWGS } from './geo';
 import { CATALOGUS, type Maatregel } from './maatregelen';
 import { maatvoering, type Maat } from './maatvoering';
@@ -17,24 +17,26 @@ import { legeIntake } from './werktypes';
 
 interface Situatie { positie: Werkpositie; wb: number; rijbaan: number; trottoir?: number; parkeer?: number; fiets?: 'geen' | 'fietsstrook' | 'vrijliggend fietspad'; fietsbreedte?: number; uitleg: string }
 
+/** Kleinste werkvak in de voorbeelden: sleuf, uitkomende grond en loopruimte passen niet in minder dan 2 m. */
+export const MIN_WERKVAK_VOORBEELD = 2;
 /** Wegsituatie waarin de maatregel vanzelf past. */
 const SITUATIES: Record<string, Situatie> = {
-  A0: { positie: 'trottoir', wb: 1, rijbaan: 6, trottoir: 3.5, uitleg: 'Werk in het trottoir, buiten de rijbaan en de veiligheidsruimte.' },
-  A1: { positie: 'rijbaan', wb: 0.8, rijbaan: 8, uitleg: 'Smal werkvak langs de rand van een brede rijbaan.' },
-  A2: { positie: 'rijbaan', wb: 1.5, rijbaan: 6.5, uitleg: 'Werkvak op één rijstrook; kort werkvak, weinig verkeer, goed overzicht.' },
-  A3: { positie: 'rijbaan', wb: 1.5, rijbaan: 6.5, uitleg: 'Werkvak op één rijstrook; langer werkvak of meer verkeer.' },
-  A4: { positie: 'rijbaan', wb: 1.5, rijbaan: 6.5, uitleg: 'Werkvak op één rijstrook; kort durend werk of piekmomenten.' },
-  A5: { positie: 'rijbaan', wb: 1.5, rijbaan: 6.5, uitleg: 'Werkvak op één rijstrook; één richting wordt omgeleid.' },
+  A0: { positie: 'trottoir', wb: 2, rijbaan: 6, trottoir: 4, uitleg: 'Werk in een breed trottoir, buiten de rijbaan en de veiligheidsruimte.' },
+  A1: { positie: 'rijbaan', wb: 2, rijbaan: 9.5, uitleg: 'Werkvak langs de rand van een brede rijbaan.' },
+  A2: { positie: 'rijbaan', wb: 2, rijbaan: 7.5, uitleg: 'Werkvak op één rijstrook; kort werkvak, weinig verkeer, goed overzicht.' },
+  A3: { positie: 'rijbaan', wb: 2, rijbaan: 7.5, uitleg: 'Werkvak op één rijstrook; langer werkvak of meer verkeer.' },
+  A4: { positie: 'rijbaan', wb: 2, rijbaan: 7.5, uitleg: 'Werkvak op één rijstrook; kort durend werk of piekmomenten.' },
+  A5: { positie: 'rijbaan', wb: 2, rijbaan: 7.5, uitleg: 'Werkvak op één rijstrook; één richting wordt omgeleid.' },
   A6: { positie: 'rijbaan', wb: 3, rijbaan: 5, uitleg: 'Werkvak over het grootste deel van een smalle rijbaan.' },
-  F0: { positie: 'trottoir', wb: 1, rijbaan: 6, trottoir: 3.5, fiets: 'vrijliggend fietspad', fietsbreedte: 2.5, uitleg: 'Werk in het trottoir; het fietspad wordt niet geraakt.' },
-  F1: { positie: 'fietspad', wb: 1, rijbaan: 6, fiets: 'vrijliggend fietspad', fietsbreedte: 3, uitleg: 'Werk op een breed vrijliggend fietspad.' },
-  F2: { positie: 'rijbaan', wb: 1.2, rijbaan: 8.5, fiets: 'fietsstrook', fietsbreedte: 1.5, uitleg: 'Werk op de fietsstrook; fietsers rijden langs het werk mee met het autoverkeer.' },
+  F0: { positie: 'trottoir', wb: 2, rijbaan: 6, trottoir: 4, fiets: 'vrijliggend fietspad', fietsbreedte: 2.5, uitleg: 'Werk in het trottoir; het fietspad wordt niet geraakt.' },
+  F1: { positie: 'fietspad', wb: 2, rijbaan: 6, fiets: 'vrijliggend fietspad', fietsbreedte: 3.5, uitleg: 'Werk op een breed vrijliggend fietspad.' },
+  F2: { positie: 'rijbaan', wb: 2, rijbaan: 9.5, fiets: 'fietsstrook', fietsbreedte: 1.5, uitleg: 'Werk op de fietsstrook; fietsers rijden langs het werk mee met het autoverkeer.' },
   F3: { positie: 'fietspad', wb: 2, rijbaan: 6, parkeer: 2, fiets: 'vrijliggend fietspad', fietsbreedte: 2, uitleg: 'Werk over het hele fietspad; tijdelijk fietspad op de parkeerstrook.' },
   F4: { positie: 'fietspad', wb: 2, rijbaan: 7.5, fiets: 'vrijliggend fietspad', fietsbreedte: 2, uitleg: 'Werk over het hele fietspad, geen ruimte voor een tijdelijk fietspad.' },
-  V0: { positie: 'rijbaan', wb: 0.8, rijbaan: 8, uitleg: 'Werk op de rijbaan; het trottoir wordt niet geraakt.' },
-  V1: { positie: 'trottoir', wb: 1, rijbaan: 6, trottoir: 3.5, uitleg: 'Werk in een breed trottoir.' },
-  V2: { positie: 'trottoir', wb: 1.8, rijbaan: 6, trottoir: 1.8, parkeer: 2, uitleg: 'Werk over het hele trottoir; tijdelijk voetpad op de parkeerstrook.' },
-  V3: { positie: 'trottoir', wb: 1.8, rijbaan: 7.5, trottoir: 1.8, uitleg: 'Werk over het hele trottoir, geen ruimte voor een tijdelijk voetpad.' },
+  V0: { positie: 'rijbaan', wb: 2, rijbaan: 9.5, uitleg: 'Werk op de rijbaan; het trottoir wordt niet geraakt.' },
+  V1: { positie: 'trottoir', wb: 2, rijbaan: 6, trottoir: 4, uitleg: 'Werk in een breed trottoir.' },
+  V2: { positie: 'trottoir', wb: 2, rijbaan: 6, trottoir: 2, parkeer: 2, uitleg: 'Werk over het hele trottoir; tijdelijk voetpad op de parkeerstrook.' },
+  V3: { positie: 'trottoir', wb: 2, rijbaan: 7.5, trottoir: 2, uitleg: 'Werk over het hele trottoir, geen ruimte voor een tijdelijk voetpad.' },
 };
 
 export interface FiguurEis { eis: string; waarde: string; bron: string; status: CrowStatus; notitie?: string }
@@ -78,7 +80,9 @@ function eisenVoor(id: string, snelheid: number): FiguurEis[] {
   const klasse = `bij ${snelheid} km/u`;
   if (id.startsWith('A')) {
     uit.push(rij(`Veiligheidsruimte zijdelings ${klasse}`, k.veiligheidsruimteZijdelings), rij(`Voorwaarschuwing (J16) vóór het werkvak ${klasse}`, k.voorwaarschuwingAfstand));
-    if (id !== 'A0') uit.push(rij(`Bakenafstand langs het werkvak ${klasse}`, k.bakenAfstandLangs), rij('Bakenafstand in de invoeging', k.bakenAfstandInvoeging), rij(`Lengte van de invoeging ${klasse}`, k.taperLengte));
+    if (id !== 'A0') uit.push(rij(`Bakenafstand langs het werkvak ${klasse}`, k.bakenAfstandLangs), rij('Bakenafstand in de invoeging', k.bakenAfstandInvoeging), rij(`Lengte van de invoeging ${klasse}`, k.taperLengte),
+      { eis: 'Bakens uit de rand van het werkvak (hart afzetting)', waarde: g(AFZETTING_HART), bron: k.veiligheidsruimteZijdelings.bron, status: k.veiligheidsruimteZijdelings.status, notitie: `${g(VEILIGHEIDSRUIMTE.vrijeRuimte)} vrije ruimte tussen afzetting en werkruimte plus de halve breedte van de afzetting (${g(VEILIGHEIDSRUIMTE.afzetting)}).` },
+      rij(`Buffer vóór het werkvak ${klasse}`, k.bufferVoor), rij(`Buffer na het werkvak ${klasse}`, k.bufferNa));
     if (id === 'A1') uit.push(b('rijbaanMinTweerichting'), b('rijbaanMinTweerichtingBus'));
     if (['A2', 'A3', 'A4', 'A5'].includes(id)) uit.push(b('rijbaanMinEenStrook'));
     if (id === 'A2') uit.push(w('voorrangMaxLengte'), w('voorrangMaxIntensiteit'), w('voorrangMaxSnelheid'));

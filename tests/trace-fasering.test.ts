@@ -45,7 +45,8 @@ describe('fasering', () => {
     expect(r.fasen.map((f) => [f.week, f.van, f.tot, f.stationVan, f.stationTot, f.werkdagen])).toEqual([
       ['2027-W02', '2027-01-11', '2027-01-15', 0, 500, 5], ['2027-W03', '2027-01-18', '2027-01-22', 500, 1000, 5],
     ]);
-    expect(r.fasen[0].types).toEqual(['A0/F0/V0']);
+    // sleuf 0,6 m met 1,4 m werkruimte: de rand van het werkvak ligt 1,0 m uit de rijbaan, minder dan de veiligheidsruimte
+    expect(r.fasen[0].types).toEqual(['A1/F0/V0']);
     expect(r.fasen[0].wegbeheerders).toEqual(['Testdorp']);
     expect(r.fasen[0].wegvakken).toEqual([r.wegvakken[0].id]);
   });

@@ -1,7 +1,7 @@
 // 3D-modellen van tijdelijk afzetmaterieel op ware grootte.
 // Conventie: oorsprong op het maaiveld, voorkant (naar het verkeer) wijst naar +Z, breedte langs X.
 import * as THREE from 'three';
-import type { Symbool } from '../../core';
+import { RIJPLAAT_BREEDTE, rijplaatLengte, type Symbool } from '../../core';
 import { bordbeeld, strepen } from './texturen';
 
 const mat = (kleur: number, ruw = 0.7, metaal = 0, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color: kleur, roughness: ruw, metalness: metaal, ...extra });
@@ -204,9 +204,11 @@ function loopplank(g: THREE.Group, m: NonNullable<typeof M>) {
 
 /** Langwerpige objecten staan langs de lijn; de rest kijkt naar het naderende verkeer. */
 export const LANGS: Partial<Record<Symbool['type'], true>> = { afzethek: true, barrier: true, rijplaat: true, loopplank: true, keet: true };
+/** Liggen altijd dwars op de lijn: ze overbruggen de sleuf. */
+export const DWARS: Partial<Record<Symbool['type'], true>> = { rijplaat: true, loopplank: true };
 
 /** samen: andere borden op dezelfde plek, die aan dezelfde paal komen. */
-export function maakMaterieel(sym: Symbool, samen: Symbool[] = []): THREE.Group | null {
+export function maakMaterieel(sym: Symbool, samen: Symbool[] = [], sleufBreedte = 0): THREE.Group | null {
   M ??= materialen();
   const g = new THREE.Group();
   switch (sym.type) {
@@ -223,8 +225,8 @@ export function maakMaterieel(sym: Symbool, samen: Symbool[] = []): THREE.Group 
       deel(cil(0.02, 1.0, 8), M.staal, 0, 0.55, 0, g);
       lamp(g, M, 0, 1.1);
       break;
-    case 'rijplaat': deel(doos(3.0, 0.025, 1.5), M.plaat, 0, 0.0125, 0, g); break;
-    case 'loopplank': loopplank(g, M); break;
+    case 'rijplaat': deel(doos(rijplaatLengte(sleufBreedte) || 6, 0.025, RIJPLAAT_BREEDTE), M.plaat, 0, 0.0125, 0, g); break;
+    case 'loopplank': loopplank(g, M); g.scale.x = (rijplaatLengte(sleufBreedte) || 6) / 3; break;
     case 'keet': keet(g, M); break;
     default: return null;
   }

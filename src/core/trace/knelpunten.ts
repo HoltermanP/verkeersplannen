@@ -204,7 +204,7 @@ export function detecteerKnelpunten(
       strookBreedte: od(r1(Math.min(...zelfde.map((d) => d.strook.breedte)))),
       strookRest: od(r1(Math.min(...zelfde.map((d) => d.strook.rest)))),
     };
-    const c = classificeer({ van, tot, lijn: [], nwbWegvakken: [], kenmerken, handmatig: [], opmerkingen: [] }, { ...invoer, sleufBreedte: k.breedte }, regels);
+    const c = classificeer({ van, tot, lijn: [], nwbWegvakken: [], kenmerken, handmatig: [], opmerkingen: [] }, { ...invoer, sleufBreedte: k.breedte, werkruimte: 0 }, regels);
     const waar = kenmerken.diepteInRijbaan.waarde! > 0 ? `${nl(kenmerken.diepteInRijbaan.waarde!)} m in de rijbaan` : `${nl(kenmerken.afstandTotRijbaan.waarde!)} m uit de kant van de rijbaan`;
     const tekst = c.voorstel
       ? ` Langs de weg ligt de kuip ${waar}${c.invoer.restRijbaan !== null ? ` (rest rijbaan ${nl(Number(c.invoer.restRijbaan))} m)` : ''}; de afzetting is daarop bepaald.`

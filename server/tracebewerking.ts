@@ -1,22 +1,24 @@
 // Verwerking, beslistabel, handmatige aanpassingen en prijsindicatie voor tracéplannen. Elke wijziging komt in het logboek.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { naarRD } from '../src/core/geo';
 import { CATALOGUS } from '../src/core/maatregelen';
 import { standaardBeslistabel, VELD_LABEL } from '../src/core/trace/beslistabel';
 import { groepeer } from '../src/core/trace/classificatie';
 import { faseer } from '../src/core/trace/fasering';
-import { detecteerKnelpunten } from '../src/core/trace/knelpunten';
+import { detecteerKnelpunten, kruisingenVan } from '../src/core/trace/knelpunten';
 import { verwerkTrace } from '../src/core/trace/verwerk';
 import {
-  geldendType, moetHandmatig, typeCode, type Beslisregel, type BeslistabelVersie, type Gebruiker, type Maatregeltype, type Prijsinstelling, type Trace,
+  geldendType, moetHandmatig, typeCode, type Beslisregel, type BeslistabelVersie, type Gebruiker, type Maatregeltype, type Prijsinstelling, type Trace, type TraceInvoer,
 } from '../src/core/trace/types';
+import { standaardInvoer } from '../src/core/trace/types';
 import type { OmleidingAdvies, LngLat, Symbool } from '../src/core/types';
 import { ik, NAAM_STANDAARD } from './ik';
 import { haalBrondata } from './bronnen';
 import { nu } from './db';
 import { beslistabel, brondata, fasen, instelling, knelpunten, log, PRIJS_STANDAARD, traces, transactie, wegvakken, zetInstelling } from './tracedb';
-import { planVan } from './trace';
+import { controleerInvoer, controleerLijn, planVan } from './trace';
+import { leesPdf, lijnUitPunten, PdfFout } from './pdftrace';
 
 const lijnSleutel = (t: Trace) => createHash('sha1').update(JSON.stringify(t.lijn)).digest('hex');
 const wie = (g: Gebruiker) => ({ door: g.id, naam: g.naam, op: nu() });
@@ -82,13 +84,9 @@ export function registreerBewerking(app: FastifyInstance) {
   }
 
   // ---------- Verwerken: bronnen ophalen, segmenteren, classificeren, knelpunten, faseren ----------
-  app.post('/api/traces/:id/verwerk', async (req: Rq<{ vers?: boolean }>, rep) => {
-    const o = open(req, rep);
-    if (!o) return;
-    const { g, t } = o;
-    if (t.lijn.length < 2) return rep.code(400).send({ fout: 'Voer eerst een tracé in.' });
+  async function verwerk(t: Trace, g: Gebruiker, vers = false) {
     const sleutel = lijnSleutel(t);
-    let data = req.body?.vers ? undefined : brondata.van(t.id, sleutel);
+    let data = vers ? undefined : brondata.van(t.id, sleutel);
     // bewaarde brondata met uitval niet hergebruiken: opnieuw proberen
     if (!data || data.uitval.length) data = await haalBrondata(t.lijn.map(naarRD), osm);
     const tabel = zorgVoorBeslistabel();
@@ -104,6 +102,58 @@ export function registreerBewerking(app: FastifyInstance) {
       traces.bewaar(t);
       log(t.id, g, 'verwerkt', 'tracéplan', null, { beslistabelVersie: tabel.versie, wegvakken: r.wegvakken.length, knelpunten: r.knelpunten.length, fasen: r.fasen.length, handmatig: r.wegvakken.filter(moetHandmatig).length, brondata: data.opgehaald, uitval: data.uitval.map((u) => `${u.bron} ${Math.round(u.van)}-${Math.round(u.tot)} m: ${u.tekst}`) });
     });
+    return r;
+  }
+  app.post('/api/traces/:id/verwerk', async (req: Rq<{ vers?: boolean }>, rep) => {
+    const o = open(req, rep);
+    if (!o) return;
+    if (o.t.lijn.length < 2) return rep.code(400).send({ fout: 'Voer eerst een tracé in.' });
+    await verwerk(o.t, o.g, req.body?.vers);
+    return planVan(o.t.id);
+  });
+
+  // ---------- In één keer: bestand (PDF of tracébestand) met projectinformatie -> verwerkt tracéplan ----------
+  interface UitBestand { bestandsnaam: string; pdf?: string; lijn?: LngLat[]; formaat?: string; meldingen?: string[]; naam?: string; klantId?: string | null; omschrijving?: string; invoer?: Partial<TraceInvoer>; afstandWegas?: number }
+  app.post<{ Body: UitBestand }>('/api/traces/uit-bestand', async (req, rep) => {
+    const g = ik();
+    const b = req.body ?? ({} as UitBestand);
+    const bestand = String(b.bestandsnaam ?? '').slice(0, 200) || 'bestand';
+    const invoer: TraceInvoer = { ...standaardInvoer(), ...b.invoer };
+    let lijn = b.lijn, formaat = b.formaat ?? 'dxf', meldingen = b.meldingen ?? [], naam = String(b.naam ?? '').trim(), omschrijving = String(b.omschrijving ?? '').trim();
+    let boringen: string[] = [];
+    try {
+      if (b.pdf) {
+        const gelezen = await leesPdf(b.pdf);
+        const p = gelezen.project;
+        naam ||= p.naam;
+        omschrijving ||= [p.omschrijving, p.opdrachtgever && `Opdrachtgever volgens de PDF: ${p.opdrachtgever}${p.projectnummer ? ` (projectnummer ${p.projectnummer})` : ''}.`].filter(Boolean).join(' ');
+        // wat in het formulier is ingevuld gaat voor; de PDF vult aan
+        if (b.invoer?.startdatum === undefined && p.startdatum && /^\d{4}-\d{2}-\d{2}$/.test(p.startdatum)) invoer.startdatum = p.startdatum;
+        if (b.invoer?.sleufBreedte === undefined && p.sleufbreedte && p.sleufbreedte > 0 && p.sleufbreedte <= 5) invoer.sleufBreedte = p.sleufbreedte;
+        const afstand = b.afstandWegas ?? (p.ligging === 'rijbaan' ? 1.5 : 4.5);
+        const r = await lijnUitPunten(gelezen.trace, invoer.zijde, Math.max(0, Math.min(30, afstand)));
+        lijn = r.lijn; formaat = 'pdf'; meldingen = r.meldingen; boringen = gelezen.trace.boringen;
+        if (p.ligging !== 'onbekend') meldingen.push(`Ligging van de sleuf volgens de PDF: ${p.ligging}.`);
+      }
+    } catch (e) {
+      if (e instanceof PdfFout) return rep.code(422).send({ fout: e.message });
+      throw e;
+    }
+    const fout = controleerLijn(lijn) ?? controleerInvoer(invoer);
+    if (fout) return rep.code(400).send({ fout });
+    const t: Trace = {
+      id: randomUUID(), naam: naam || bestand.replace(/\.[a-z0-9]+$/i, ''), projectnummer: `TP${new Date().getFullYear()}-${String(traces.alle().length + 1).padStart(3, '0')}`, klantId: b.klantId ?? null,
+      omschrijving: omschrijving.slice(0, 2000) || undefined, aangemaakt: nu(), gewijzigd: nu(), opsteller: { id: g.id, naam: g.naam }, lijn: lijn!, bron: { bestand, formaat, meldingen }, invoer, methodes: {},
+    };
+    traces.bewaar(t);
+    log(t.id, g, 'aangemaakt', 'tracéplan', null, { naam: t.naam, bestand, formaat });
+    const r = await verwerk(t, g);
+    // kruisingen die volgens de PDF geboord worden
+    if (boringen.length) {
+      const zelfde = (x: string, y: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '') === y.toLowerCase().replace(/[^a-z0-9]/g, '');
+      for (const k of kruisingenVan(r.knelpunten)) if (boringen.some((s) => k.naam.split(' / ').some((n) => zelfde(n, s)))) t.methodes[k.sleutel] = 'boring';
+      if (Object.keys(t.methodes).length) { traces.bewaar(t); log(t.id, g, 'gewijzigd', 'methode per wegkruising', {}, t.methodes, 'Boringen volgens de PDF'); herleid(t); }
+    }
     return planVan(t.id);
   });
 

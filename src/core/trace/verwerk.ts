@@ -7,7 +7,7 @@ import { maakWegvakken } from './classificatie';
 import { faseer } from './fasering';
 import { detecteerKnelpunten } from './knelpunten';
 import { segmenteer } from './segmentatie';
-import { moetHandmatig, type BeslistabelVersie, type Bronmelding, type Knelpunt, type Trace, type TraceFase, type Verwerking, type Wegvak } from './types';
+import { moetHandmatig, werkvakBreedte, type BeslistabelVersie, type Bronmelding, type Knelpunt, type Trace, type TraceFase, type Verwerking, type Wegvak } from './types';
 
 /** Wat er niet gecontroleerd is als een bron uitvalt. */
 const GEVOLG: Record<Bronsleutel, string> = {
@@ -23,7 +23,7 @@ export interface Verwerkt { wegvakken: Wegvak[]; knelpunten: Knelpunt[]; fasen: 
 
 export function verwerkTrace(trace: Trace, data: Brondata, tabel: BeslistabelVersie, vorige: { wegvakken: Wegvak[]; knelpunten: Knelpunt[] } = { wegvakken: [], knelpunten: [] }, nieuweId?: () => string): Verwerkt {
   const rd = trace.lijn.map(naarRD);
-  const seg = segmenteer(rd, trace.invoer.sleufBreedte, trace.invoer.zijde, data);
+  const seg = segmenteer(rd, werkvakBreedte(trace.invoer), trace.invoer.zijde, data);
   const wegvakken = maakWegvakken(seg.wegvakken, trace.invoer, tabel.regels, vorige.wegvakken, nieuweId);
   const knelpunten = detecteerKnelpunten(rd, trace.invoer, trace.methodes, data, wegvakken, vorige.knelpunten, nieuweId, tabel.regels);
   const fasen = faseer(seg.lengte, trace.invoer, wegvakken, knelpunten);

@@ -6,7 +6,7 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Lijn, naarRD, naarWGS, type Symbool } from '../../core';
 import type { BgtVlak, Pand, Situatie, XY } from './data';
-import { LANGS, maakMaterieel } from './materieel';
+import { DWARS, LANGS, maakMaterieel } from './materieel';
 import { maakTexturen, type Texturen } from './texturen';
 import { zonnestand } from './zon';
 
@@ -650,13 +650,13 @@ export class Scene3D {
       if (sym.type === 'bord' && !eerste.has(sym.id)) continue;
       const q = naarRD(sym.positie) as XY;
       if (!this.inGebied(q)) continue;
-      const obj = maakMaterieel(sym, eerste.get(sym.id));
+      const obj = maakMaterieel(sym, eerste.get(sym.id), plan.breedte);
       if (!obj) continue;
       let rx = 0, ry = 1, s = 0, L = 0;
       if (lijn) { L = lijn.lengte; s = station(lijn, q); [rx, ry] = lijn.richting(Math.min(Math.max(s, 0), L)); }
       // scène-richting van de lijn: (rx, -ry)
       if (LANGS[sym.type]) {
-        const dwars = sym.type === 'afzethek' && (s < -0.05 || s > L + 0.05);
+        const dwars = DWARS[sym.type] || (sym.type === 'afzethek' && (s < -0.05 || s > L + 0.05));
         obj.rotation.y = dwars ? Math.atan2(rx, -ry) : Math.atan2(ry, rx);
       } else {
         const weg = s < L / 2 ? -1 : 1; // voorkant van het werkvak af, naar het naderende verkeer

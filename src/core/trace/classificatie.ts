@@ -8,7 +8,7 @@ import { berekenRuimte, type RuimteResultaat } from '../ruimte';
 import type { Omgeving } from '../types';
 import { beslis, type Invoer } from './beslistabel';
 import type { RuwWegvak } from './segmentatie';
-import { geldendType, typeCode, type Beslisregel, type Classificatie, type Maatregeltype, type TraceInvoer, type Wegvak, type WegvakKenmerken } from './types';
+import { geldendType, typeCode, werkvakBreedte, type Beslisregel, type Classificatie, type Maatregeltype, type TraceInvoer, type Wegvak, type WegvakKenmerken } from './types';
 
 /** Landelijke basiswaarden van de app (gemeentelijke afwijkingen worden hier niet meegenomen; controleer die zelf). */
 export const basisProfiel = (): ProfielWaarden => waarden(losProfielOp({ wegbeheerder: 'G' }));
@@ -70,7 +70,7 @@ export function ruimteVanWegvak(k: WegvakKenmerken, sleufBreedte: number): { rui
 export function classificeer(ruw: RuwWegvak, invoer: TraceInvoer, regels: Beslisregel[], profiel: ProfielWaarden = basisProfiel()): Classificatie {
   const k = ruw.kenmerken;
   const handmatig = [...ruw.handmatig];
-  const r = ruimteVanWegvak(k, invoer.sleufBreedte);
+  const r = ruimteVanWegvak(k, werkvakBreedte(invoer));
   const werkvakLengte = Math.min(invoer.maxWerkvakLengte, ruw.tot - ruw.van);
   const pae = k.intensiteit.waarde !== null && k.vrachtAandeel.waarde !== null ? paePerUur(k.intensiteit.waarde, k.vrachtAandeel.waarde) : null;
   const bus = k.busroute.waarde === null || k.vrachtAandeel.waarde === null ? null : k.busroute.waarde || k.vrachtAandeel.waarde > 0.1;

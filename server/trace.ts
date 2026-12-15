@@ -10,7 +10,7 @@ import { auditVan, fasen, knelpunten, log, traces, transactie, wegvakken } from 
 
 export const MAX_TRACE_KM = 25;
 
-function controleerLijn(lijn: unknown): string | null {
+export function controleerLijn(lijn: unknown): string | null {
   if (!Array.isArray(lijn) || lijn.length < 2) return 'Het tracé moet een lijn van minstens twee punten zijn.';
   if (!lijn.every((p) => Array.isArray(p) && p.length >= 2 && p[0] > 3 && p[0] < 7.5 && p[1] > 50.5 && p[1] < 53.8)) return 'Het tracé ligt (deels) buiten Nederland of heeft ongeldige coördinaten.';
   const l = lengteWGS(lijn as LngLat[]);
@@ -19,9 +19,10 @@ function controleerLijn(lijn: unknown): string | null {
   return null;
 }
 
-function controleerInvoer(i: TraceInvoer): string | null {
+export function controleerInvoer(i: TraceInvoer): string | null {
   const pos = (n: unknown) => typeof n === 'number' && isFinite(n) && n > 0;
   if (!pos(i.sleufBreedte) || i.sleufBreedte > 5) return 'Sleufbreedte moet tussen 0 en 5 m liggen.';
+  if (i.werkruimte !== undefined && (typeof i.werkruimte !== 'number' || !(i.werkruimte >= 0) || i.werkruimte > 10)) return 'Werkruimte naast de sleuf moet tussen 0 en 10 m liggen.';
   if (!pos(i.dagproductie)) return 'Dagproductie moet groter dan 0 zijn.';
   if (!pos(i.maxWerkvakLengte)) return 'Maximale werkvaklengte moet groter dan 0 zijn.';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(i.startdatum)) return 'Startdatum ontbreekt of is ongeldig.';

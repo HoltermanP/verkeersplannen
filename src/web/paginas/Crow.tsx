@@ -7,7 +7,7 @@ import { CrowFiguren } from './CrowFiguren';
 
 const LABELS: Record<string, string> = {
   veiligheidsruimteZijdelings: 'veiligheidsruimte zijdelings (m)', voorwaarschuwingAfstand: 'afstand voorwaarschuwing (m)', bakenAfstandLangs: 'bakenafstand langs werkvak (m)',
-  bakenAfstandInvoeging: 'bakenafstand in invoeging (m)', taperLengte: 'lengte invoeging (m)',
+  bakenAfstandInvoeging: 'bakenafstand in invoeging (m)', taperLengte: 'lengte invoeging (m)', bufferVoor: 'buffer vóór de werkruimte (m)', bufferNa: 'buffer na de werkruimte (m)',
 };
 const leesbaar = (sleutel: string) => sleutel.replace(/: (\w+)$/, (_, k: string) => `: ${LABELS[k] ?? k.replace(/([A-Z])/g, ' $1').toLowerCase()}`);
 

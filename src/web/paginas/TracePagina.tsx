@@ -8,6 +8,7 @@ import { KnelpuntenTab } from '../trace/KnelpuntenTab';
 import { FaseringTab } from '../trace/FaseringTab';
 import { UitvoerTab } from '../trace/UitvoerTab';
 import { LogboekTab } from '../trace/LogboekTab';
+import { OfferteTab } from '../trace/OfferteTab';
 import '../trace/trace.css';
 
 export interface TraceTabProps {
@@ -24,7 +25,8 @@ const TABS = [
   ['knelpunten', '3. Knelpunten'],
   ['fasering', '4. Fasering'],
   ['uitvoer', '5. Uitvoer'],
-  ['logboek', '6. Logboek'],
+  ['offerte', '6. Offerte en kosten'],
+  ['logboek', '7. Logboek'],
 ] as const;
 
 function Pagina() {
@@ -55,6 +57,7 @@ function Pagina() {
       {actief === 'knelpunten' && <KnelpuntenTab {...props} />}
       {actief === 'fasering' && <FaseringTab {...props} />}
       {actief === 'uitvoer' && <UitvoerTab {...props} />}
+      {actief === 'offerte' && <OfferteTab {...props} />}
       {actief === 'logboek' && <LogboekTab {...props} />}
     </div>
   );

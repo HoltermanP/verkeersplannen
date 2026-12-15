@@ -75,6 +75,8 @@ export interface SnelheidsParameters {
   bakenAfstandLangs: number; // m tussen bakens langs werkvak
   bakenAfstandInvoeging: number; // m in de invoegtaper
   taperLengte: number; // m
+  bufferVoor: number; // m tussen invoeging en werkruimte
+  bufferNa: number; // m tussen werkruimte en uitloop
 }
 
 /**
@@ -89,6 +91,8 @@ export function snelheidsParameters(snelheid: number, binnenBebouwdeKom?: boolea
     bakenAfstandLangs: k.bakenAfstandLangs.waarde,
     bakenAfstandInvoeging: k.bakenAfstandInvoeging.waarde,
     taperLengte: k.taperLengte.waarde,
+    bufferVoor: k.bufferVoor.waarde,
+    bufferNa: k.bufferNa.waarde,
   };
 }
 export const SNELHEIDSPARAMETERS_NOTITIE =

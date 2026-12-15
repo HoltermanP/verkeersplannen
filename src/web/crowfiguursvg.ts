@@ -1,6 +1,6 @@
 // Tekent een voorbeeldfiguur (zie core/crowfiguur) als SVG: bovenaanzicht van een rechte weg met werkvak, afzetting,
 // borden en maatketting. Niet op schaal: de dwarsrichting is vergroot, anders is de weg een streep.
-import { maakMaatOpmaak, naarRD, type P2, type Symbool, type Voorbeeldfiguur } from '../core';
+import { maakMaatOpmaak, naarRD, snelheidsParameters, type P2, type Symbool, type Voorbeeldfiguur } from '../core';
 import { maatSvg } from './maatsvg';
 import { symboolSvg } from './symboolgrafiek';
 
@@ -64,7 +64,9 @@ export function figuurSvg(v: Voorbeeldfiguur): string {
 
   // veiligheidsruimte en werkvak
   if (r.werkInRijbaan) {
-    uit.push(rect(X(0), Y(wb / 2 + r.veiligheidsruimte), L * sx, r.veiligheidsruimte * SY, 'fill="#ff9d00" fill-opacity=".28" stroke="#c96a00" stroke-dasharray="4 3" stroke-width="1"'));
+    // de afgezette strook loopt door over de bufferruimte vóór en na het werkvak (het werk ligt in de voorbeelden rechts van de weg)
+    const sp = snelheidsParameters(v.snelheid);
+    uit.push(rect(X(-sp.bufferVoor), Y(wb / 2 + r.veiligheidsruimte), (L + sp.bufferVoor + sp.bufferNa) * sx, r.veiligheidsruimte * SY, 'fill="#ff9d00" fill-opacity=".28" stroke="#c96a00" stroke-dasharray="4 3" stroke-width="1"'));
     uit.push(`<text x="${(X(L / 2)).toFixed(1)}" y="${(Y(wb / 2 + r.veiligheidsruimte / 2) + 3.5).toFixed(1)}" font-size="10" text-anchor="middle" fill="#7a3e00">veiligheidsruimte ${komma(r.veiligheidsruimte)} m</text>`);
   }
   uit.push(rect(X(0), Y(wb / 2), L * sx, wb * SY, 'fill="url(#werkvak)" stroke="#b3000c" stroke-width="1.5"'));

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { euro, ontbrekendeBedrijfsgegevens, VASTE_PRIJSGROEPEN, SYMBOOL_PRIJSGROEPEN, RICHT_UURTARIEF, STANDAARD_INSTELLINGEN, type Bedrijfsgegevens, type Instellingen, type Tarief, type Toeslagen } from '../../core';
+import { euro, ontbrekendeBedrijfsgegevens, VASTE_PRIJSGROEPEN, SYMBOOL_PRIJSGROEPEN, UITVOERING_PRIJSGROEPEN, RICHT_UURTARIEF, STANDAARD_INSTELLINGEN, type Bedrijfsgegevens, type Instellingen, type Tarief, type Toeslagen } from '../../core';
 import { api } from '../api';
 import { Getal, Melding, Veld } from '../ui';
 
@@ -71,9 +71,9 @@ export function Tarieven() {
 
       <section className="kaartje">
         <h2>Huurprijzen materiaal</h2>
-        <p className="hint">Prijs per stuk per dag, exclusief btw (verkeersregelaars: per dienst). Voor de materiaalstaat met kosten op het tabblad Output; leeg of 0 = nog geen prijs. Neem de prijzen over uit de prijslijst van je verkeersdienst.</p>
+        <p className="hint">Prijs per stuk per dag, exclusief btw (verkeersregelaars: per dienst). Voor de materiaalstaat met kosten op het tabblad Output; leeg of 0 = nog geen prijs (het kostenadvies bij een tracéplan rekent dan met een richtprijs van de app). Plaatsen en verplaatsen: per keer of per werkdag. Neem de prijzen over uit de prijslijst van je verkeersdienst.</p>
         <div className="raster">
-          {[...new Set([...SYMBOOL_PRIJSGROEPEN, ...VASTE_PRIJSGROEPEN, ...Object.keys(inst.materiaalprijzen)])].map((g) => (
+          {[...new Set([...SYMBOOL_PRIJSGROEPEN, ...VASTE_PRIJSGROEPEN, ...UITVOERING_PRIJSGROEPEN, ...Object.keys(inst.materiaalprijzen)])].map((g) => (
             <Veld key={g} label={g}><Getal waarde={inst.materiaalprijzen[g] ?? 0} stap={0.05} onChange={(n) => zet({ materiaalprijzen: { ...inst.materiaalprijzen, [g]: n } })} /></Veld>
           ))}
         </div>

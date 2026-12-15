@@ -1,5 +1,6 @@
 import { bordDatum, omleidingsBorden } from './bebording';
 import { aanloopSleutel, geleiding, type AanloopEinde, type AanloopTak } from './aanloop';
+import { AFZETTING_HART } from './crow96b';
 import { lengteWGS, Lijn, naarWGS } from './geo';
 import { snelheidsParameters } from './profiel/landelijk';
 import type { ProfielWaarden } from './profiel/resolve';
@@ -32,6 +33,17 @@ export interface PlaatsingInvoer {
 }
 
 const HEK = 3.5; // lengte van één afzethek (m)
+/** Breedte van een stalen rijplaat (m); gangbare lengtes zijn 3 en 6 m. */
+export const RIJPLAAT_BREEDTE = 1.5;
+/** Oplegging van een rijplaat op vaste grond, aan elke kant van de sleuf (m). */
+export const RIJPLAAT_OPLEGGING = 0.5;
+/** Breedte van een in- of uitrit waarover de platen komen (m). */
+export const INRIT_BREEDTE = 3;
+/** Kortste gangbare rijplaat die een sleuf van deze breedte overbrugt; 0 als de sleuf daarvoor te breed is. */
+export function rijplaatLengte(sleufBreedte: number): number {
+  const nodig = sleufBreedte + 2 * RIJPLAAT_OPLEGGING;
+  return nodig <= 3 ? 3 : nodig <= 6 ? 6 : 0;
+}
 export const PUT_HEK_LABEL = 'Afzethek rondom de kuip (aaneengesloten, tastbaar, gekoppeld)';
 /** Stations/offsets van een gesloten ring hekken om een rechthoekig werkvak van L x wb: per zijde gelijk verdeeld, zonder gaten. */
 function ringHekken(L: number, wb: number, zet: (s: number, o: number) => void) {
@@ -54,7 +66,8 @@ export function rijbaanRanden(fase: Pick<Fase, 'werkvakBreedte' | 'positie'>, ru
   const wb = fase.werkvakBreedte;
   const randWerkzijde = ruimte.werkInRijbaan && ruimte.rijbaan.inname > 0
     ? -(wb / 2) + Math.max(0, wb - ruimte.rijbaan.inname + ruimte.veiligheidsruimte)
-    : wb / 2 + ruimte.parkeer.rest + (ruimte.fiets.voorziening === 'vrijliggend fietspad' ? ruimte.fiets.rest : 0) + (fase.positie === 'berm' ? ruimte.berm.rest : 0);
+    // werk in het trottoir begint aan de buitenkant (zo rekent berekenRuimte): wat er van het trottoir over is, ligt tussen werkvak en rijbaan
+    : wb / 2 + ruimte.parkeer.rest + (ruimte.fiets.voorziening === 'vrijliggend fietspad' ? ruimte.fiets.rest : 0) + (fase.positie === 'berm' ? ruimte.berm.rest : 0) + (fase.positie === 'trottoir' ? ruimte.voet.rest : 0);
   return { randWerkzijde, randOverzijde: randWerkzijde + rijbaan };
 }
 
@@ -126,7 +139,9 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
   };
   // lengte waarover de rijstrook vóór het werkvak al bezet is: de invoeging aan de werkzijde, de uitloop aan de overzijde
   const UITLOOP = 10;
-  const bezet = (n: Nadering) => (n.werkzijde ? sp.taperLengte : UITLOOP);
+  // tussen invoeging en werkruimte ligt de bufferruimte; alleen als er een langsafzetting op de rijbaan staat
+  const bufferVoor = ruimte.werkInRijbaan ? sp.bufferVoor : 0, bufferNa = ruimte.werkInRijbaan ? sp.bufferNa : 0;
+  const bezet = (n: Nadering) => (n.werkzijde ? bufferVoor + sp.taperLengte : bufferNa + UITLOOP);
   // bij afsluiting van één richting: de nadering die wordt omgeleid (heen = tekenrichting van het werkvak)
   const omgeleid = fase.omleidingRichting ?? (fase.zijde === 'links' ? 'terug' : 'heen');
   const a = keuze.auto;
@@ -199,25 +214,24 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
   if (heeftRoute) out.push(...omleidingsBorden({ fase, straat, volledig: a !== 'A5' }));
 
   // ---------- Afzetting werkvak ----------
-  if (ruimte.werkInRijbaan) {
+  // bij een volledige afsluiting (A6) passeert er geen verkeer: de dwarsafzetting sluit de weg, een langsafzetting heeft geen functie
+  if (ruimte.werkInRijbaan && a !== 'A6') {
     const zijden = fase.zijde === 'midden' ? [1, -1] : [1];
+    const nW = naderingen[0], nO = naderingen[1];
+    const tl = sp.taperLengte;
     for (const z of zijden) {
-      const binnen = z * (wb / 2 + 0.1);
-      // invoegtaper aan de nadering van de werkzijde
-      const nW = naderingen[0];
-      const tl = sp.taperLengte;
+      // hart van de bakens: vrije ruimte plus de halve breedte van de afzetting uit de rand van de werkruimte
+      const binnen = z * (wb / 2 + AFZETTING_HART);
+      // invoeging aan de nadering van de werkzijde; ze eindigt een bufferlengte vóór de werkruimte
       const randStart = z === 1 ? randWerkzijde : -(wb / 2);
-      for (let x = tl; x >= 0; x -= sp.bakenAfstandInvoeging) {
-        const f = 1 - x / tl;
-        zet('baken', voor(nW, x), randStart + (binnen - randStart) * f);
-      }
-      for (let s = 0; s <= L + 1e-6; s += sp.bakenAfstandLangs) zet('baken', s, binnen);
+      for (let x = tl; x > 0; x -= sp.bakenAfstandInvoeging) zet('baken', voor(nW, bufferVoor + x), randStart + (binnen - randStart) * (1 - x / tl));
+      // langs de buffer vóór, het werkvak en de buffer na
+      for (let x = -bufferVoor; x <= L + bufferNa + 1e-6; x += sp.bakenAfstandLangs) zet('baken', nW.s0 + nW.richting * x, binnen);
       // uitloop
-      const nO = naderingen[1];
-      for (let x = UITLOOP; x >= 0; x -= sp.bakenAfstandInvoeging * 2) zet('baken', voor(nO, x), randStart + (binnen - randStart) * (1 - x / UITLOOP));
-      if (intake.werktijden !== 'dag' || snelheid >= 50) zet('flitslicht', voor(nW, tl), randStart);
+      for (let x = UITLOOP; x > 0; x -= sp.bakenAfstandInvoeging * 2) zet('baken', voor(nO, bufferNa + x), randStart + (binnen - randStart) * (1 - x / UITLOOP));
+      if (intake.werktijden !== 'dag' || snelheid >= 50) zet('flitslicht', voor(nW, bufferVoor + tl), randStart);
     }
-    if (snelheid >= 70) zet('pijlwagen', voor(naderingen[0], sp.taperLengte + 30), randWerkzijde + 1.5);
+    if (snelheid >= 70) zet('pijlwagen', voor(nW, bufferVoor + tl + 30), randWerkzijde + 1.5);
   }
   // werkvak zelf omzetten met afzethekken (tastbaar voor voetgangers) als het buiten de rijbaan ligt
   // of grenst aan voetgangers/fietsers
@@ -258,10 +272,20 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
     for (let s = -5; s <= L + 5; s += 2) zet('barrier', s, buiten);
   }
   // ---------- Bereikbaarheid ----------
+  // Een plaat overbrugt de sleuf: de lange zijde ligt dwars op de sleuf, met aan elke kant oplegging op vaste grond.
+  // Een inrit is breder dan één plaat, dus de platen liggen naast elkaar. Voetgangers krijgen één loopplank met leuning.
   const inritten = intake.bereikbaarheid.geblokkeerdeInritten;
+  const voetpad = ruimte.voet.inname > 0 && !ruimte.werkInRijbaan;
+  const plaatLengte = rijplaatLengte(wb);
+  const maat = plaatLengte ? `${plaatLengte.toFixed(1).replace('.', ',')} x ${RIJPLAAT_BREEDTE.toFixed(1).replace('.', ',')} m` : '';
+  const rijplaatLabel = plaatLengte
+    ? `Rijplaat ${maat}, dwars over de sleuf, min. ${RIJPLAAT_OPLEGGING.toFixed(1).replace('.', ',')} m oplegging per zijde`
+    : `Rijplaat: sleuf van ${wb.toFixed(1).replace('.', ',')} m is te breed om te overbruggen, inrit in overleg stremmen of sleuf ter plaatse dichten`;
+  const platen = Math.ceil(INRIT_BREEDTE / RIJPLAAT_BREEDTE);
   for (let i = 0; i < inritten; i++) {
     const s = (L * (i + 1)) / (inritten + 1);
-    zet(ruimte.voet.inname > 0 && !ruimte.werkInRijbaan ? 'loopplank' : 'rijplaat', s, 0);
+    if (voetpad) zet('loopplank', s, 0, { label: 'Loopplank met leuning, dwars over de sleuf' });
+    else for (let k = 0; k < platen; k++) zet('rijplaat', s + (k - (platen - 1) / 2) * RIJPLAAT_BREEDTE, 0, { label: rijplaatLabel });
   }
   return out;
 }

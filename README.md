@@ -108,6 +108,12 @@ Zie ook het scherm *Over en aannames* in de app.
 
 Verkeersplan voor graafwerk over meerdere kilometers langs de weg (kabels en leidingen). Te vinden onder **Tracéplannen** in de kopbalk; losse verkeersplannen werken zoals voorheen.
 
+In één keer: onder **Nieuw tracéplan uit bestand** upload je een PDF met het tracé (kaart, foto of tekening) en projectinformatie, of een tracébestand (DXF, GeoJSON, KML) met aanvullende gegevens. De app maakt het tracéplan, verwerkt het direct en opent tabblad **Offerte en kosten** met de offerte voor het plan (PDF) en een kostenadvies voor de uitvoering van de verkeersmaatregelen (PDF).
+
+- Een PDF wordt gelezen door Claude (`claude-opus-5-5`, `server/pdftrace.ts`); het bestand gaat daarvoor naar de Claude API. Aanmelden: `ant auth login`, of `ANTHROPIC_API_KEY` in de omgeving waarin de app start. Claude geeft de projectgegevens en het tracé als punten (adres of kruising); de server zoekt die op bij PDOK, legt er een route langs de wegas uit het NWB tussen en schuift die naar de opgegeven zijde. Dat is een benadering: controleer de lijn op tabblad 1 en verwerk opnieuw na een correctie. Straten die volgens de PDF geboord worden krijgen de methode boring.
+- Het kostenadvies (`src/core/trace/kosten.ts`) rekent per weekfase de huur van het voortschrijdende werkvak en van knelpunten met een eigen afzetting (kruising, kuip, afsluiting), het dagelijks verplaatsen, het plaatsen en verwijderen en verkeersregelaars. Prijzen komen van de pagina Tarieven; waar die leeg zijn rekent de app met een richtprijs (aanname, gemarkeerd). Het graafwerk zelf zit er niet in.
+- De offerte gebruikt de prijs per kilometer en per knelpunt uit "Naam en prijzen" en de bedrijfsgegevens en btw van de pagina Tarieven.
+
 Werkwijze in de app:
 
 1. **Tracé en gegevens**: upload de hartlijn van de sleuf (GeoJSON, KML of ASCII-DXF, RD New of WGS84) of teken hem op de kaart. Vul sleufbreedte, zijde, dagproductie, startdatum en maximale werkvaklengte in. Kies hier ook de opdrachtgever (uit Klanten) en omschrijf het werk: beide komen in tekenhoofd en toelichting.

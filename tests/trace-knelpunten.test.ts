@@ -5,7 +5,7 @@ import { maakWegvakken } from '../src/core/trace/classificatie';
 import { detecteerKnelpunten, kruisingenVan } from '../src/core/trace/knelpunten';
 import { segmenteer } from '../src/core/trace/segmentatie';
 import { knelpuntSymbolen } from '../src/core/trace/tekening';
-import { standaardInvoer, type KruisingMethode, type TraceInvoer } from '../src/core/trace/types';
+import { standaardInvoer, werkvakBreedte, type KruisingMethode, type TraceInvoer } from '../src/core/trace/types';
 import type { Brondata } from '../src/core/trace/brondata';
 import { hattemBrondata, hattemTrace, lijnX, rechteWeg, vlak, wegvak, X0, Y0 } from './trace-hulp';
 
@@ -14,7 +14,7 @@ let teller = 0;
 const id = () => `k${++teller}`;
 function knelpunten(trace: XY[], d: Brondata, invoer: Partial<TraceInvoer> = {}, methodes: Record<string, KruisingMethode> = {}) {
   const inv = { ...standaardInvoer('2027-01-11'), ...invoer };
-  const wv = maakWegvakken(segmenteer(trace, inv.sleufBreedte, 'rechts', d).wegvakken, inv, regels, [], id);
+  const wv = maakWegvakken(segmenteer(trace, werkvakBreedte(inv), 'rechts', d).wegvakken, inv, regels, [], id);
   return { wv, inv, kp: detecteerKnelpunten(trace, inv, methodes, d, wv, [], id, regels) };
 }
 /** Rechte weg met een zijstraat naar het zuiden op x=500 (rijbaan 6 m breed), die de sleuf in de berm kruist. */
@@ -56,7 +56,7 @@ describe('knelpuntdetectie met vaste geometrie', () => {
     // berm van 6 m naast de rijbaan, sleuf op 5 m van de as: kuip van 2 m breed ligt 1 m uit de rijbaankant
     const { d, sleutel } = metZijstraat();
     d.bgt.push(vlak('berm', 0, 497, -9, -5), vlak('berm', 503, 1000, -9, -5));
-    const { kp, wv, inv } = knelpunten(lijnX(0, 1000, -5), d, {}, { [sleutel]: 'boring' });
+    const { kp, wv, inv } = knelpunten(lijnX(0, 1000, -5), d, { werkruimte: 0.6 }, { [sleutel]: 'boring' });
     const [pers, ontvangst] = kp;
     // perskuip 4 m lang met de rand 3 m uit de kant van de gekruiste rijbaan (x = 497); alleen de kuip is het werkvak
     expect(pers.tot).toBeCloseTo(494, 0);
@@ -66,7 +66,8 @@ describe('knelpuntdetectie met vaste geometrie', () => {
     expect(ontvangst.tot - ontvangst.van).toBeCloseTo(2.5, 5);
     expect(pers.kuip).toMatchObject({ lengte: 4, breedte: 2, handmatig: [] });
     expect(pers.kuip!.kenmerken!.afstandTotRijbaan.waarde).toBeCloseTo(1, 1);
-    // 1 m tot de rijbaan is minder dan de veiligheidsruimte (1,35 m): de kuip vraagt een maatregel op de rijbaan, de sleuf (1,7 m) niet
+    // 1 m tot de rijbaan is minder dan de veiligheidsruimte (1,35 m): de kuip vraagt een maatregel op de rijbaan,
+    // het werkvak langs de sleuf (0,6 m sleuf + 0,6 m werkruimte, rand op 1,4 m) niet
     expect(wv[0].classificatie.voorstel?.auto).toBe('A0');
     expect(pers.maatregel?.auto).toBe('A1');
     expect(pers.toelichting).toContain('rondom aaneengesloten afgezet');

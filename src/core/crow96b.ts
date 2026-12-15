@@ -69,6 +69,8 @@ export interface SnelheidsKlasse {
   bakenAfstandLangs: CrowWaarde<number>; // m tussen bakens langs werkvak
   bakenAfstandInvoeging: CrowWaarde<number>; // m tussen bakens in de invoeging
   taperLengte: CrowWaarde<number>; // m lengte invoeging/uitbuiging
+  bufferVoor: CrowWaarde<number>; // m langs de weg tussen het einde van de invoeging en de werkruimte
+  bufferNa: CrowWaarde<number>; // m langs de weg tussen de werkruimte en het begin van de uitloop
 }
 
 /*
@@ -82,13 +84,19 @@ export interface SnelheidsKlasse {
  * en hangt aan de snelheid van het passerende verkeer; de kleinste waarde van de bandbreedte is gekozen.
  * Bakenafstand in invoeging: Amersfoort p. 74, ca. 1,50 m. Dat is een Amersfoortse eis "aanvullend c.q. in afwijking van" 96b (2019).
  * Voorwaarschuwing: afgelezen uit de figuren 14 en 15 van Wijdemeren (zelf bekeken op 12-12-2026).
+ * Plaats van de langsafzetting: het hart van de bakens staat op vrije ruimte + halve afzetting = 0,85 m uit de rand van de
+ * werkruimte (AFZETTING_HART). De obstakelvrees ligt aan de verkeerszijde van de bakens.
+ * Bufferruimte in de lengterichting: Wijdemeren geeft 10 m vóór en 5 m na de werkruimte, bij 80 km/u 30 m en 15 m.
  */
 export const VEILIGHEIDSRUIMTE = { vrijeRuimte: 0.6, afzetting: 0.5, obstakelvreesBinnenKom: 0.25, obstakelvreesBuitenKom: 0.5 };
+/** Zijdelingse afstand (m) van de rand van de werkruimte tot het hart van de langsafzetting (bakens). */
+export const AFZETTING_HART = VEILIGHEIDSRUIMTE.vrijeRuimte + VEILIGHEIDSRUIMTE.afzetting / 2;
 const VR_BINNEN = VEILIGHEIDSRUIMTE.vrijeRuimte + VEILIGHEIDSRUIMTE.afzetting + VEILIGHEIDSRUIMTE.obstakelvreesBinnenKom;
 const VR_BUITEN = VEILIGHEIDSRUIMTE.vrijeRuimte + VEILIGHEIDSRUIMTE.afzetting + VEILIGHEIDSRUIMTE.obstakelvreesBuitenKom;
 /** Veiligheidsruimte naar ligging binnen of buiten de bebouwde kom (zo staat het in de bron). */
 export const veiligheidsruimteZijdelings = (binnenBebouwdeKom: boolean) => (binnenBebouwdeKom ? VR_BINNEN : VR_BUITEN);
 const vrNotitie = (kom: string) => `0,60 m vrije ruimte (altijd) + 0,50 m afzetting + ${kom} obstakelvrees. De optelsom is een keuze van de app; de bron koppelt de obstakelvrees aan de bebouwde kom, niet aan de snelheid.`;
+const BUFFER_NOTITIE = 'Bufferruimte in de lengterichting tussen afzetting en werkruimte: 10 m vóór en 5 m na, bij 80 km/u 30 m en 15 m. De bron noemt geen aparte waarde voor 60 km/u; de app houdt daar 10 m en 5 m aan. Paginanummer niet vastgelegd: controleren.';
 const klasse = (totEnMet: number, vr: number, binnen: boolean, vw: CrowWaarde<number>, bl: number, blBand: string, tl: number): SnelheidsKlasse => ({
   totEnMet,
   veiligheidsruimteZijdelings: ob(vr, `${B.wijdemeren.titel}, p. 5`, vrNotitie(binnen ? '0,25 m (binnen de kom)' : '0,50 m (buiten de kom)')),
@@ -96,6 +104,8 @@ const klasse = (totEnMet: number, vr: number, binnen: boolean, vw: CrowWaarde<nu
   bakenAfstandLangs: ob(bl, `${B.wijdemeren.titel}, p. 4`, `Bandbreedte ${blBand} m; kleinste waarde gekozen. De tabel is een indicatie voor verkeerskegels bij de snelheid van het passerende verkeer (fietsers 2-3 m). Amersfoort p. 74 noemt max. ca. 5 à 6 m voor overige langsafzettingen.`),
   bakenAfstandInvoeging: ob(1.5, `${B.amersfoort.titel}, p. 74`, 'Ca. 1,50 m bij rijstrookverleggingen, versmallingen en verbredingen. Amersfoortse eis, aanvullend op of afwijkend van 96b.'),
   taperLengte: tv(tl, IN_TE_VULLEN, 'Geen openbare bron gevonden (ook niet na de tweede zoekronde van 12-12-2026); plaatshouder van de app. Wijdemeren geeft wel een bufferlengte vóór/na de werkruimte: 10 m/5 m, bij 80 km/u 30 m/15 m.'),
+  bufferVoor: ob(totEnMet >= 80 ? 30 : 10, B.wijdemeren.titel, BUFFER_NOTITIE),
+  bufferNa: ob(totEnMet >= 80 ? 15 : 5, B.wijdemeren.titel, BUFFER_NOTITIE),
 });
 const VW_GEEN = 'Geen openbare bron met een afstand per snelheid. De Uitvoeringsvoorschriften BABW geven voor J16 geen afstand, alleen de afronding van onderborden (10 m onder 100 m, 50 m tot 300 m, daarboven 100 m).';
 
@@ -153,7 +163,7 @@ function crowVelden(): { sleutel: string; ref: CrowWaarde<unknown> }[] {
   const out: { sleutel: string; ref: CrowWaarde<unknown> }[] = [];
   for (const k of CROW96B.snelheidsklassen) {
     const label = k.totEnMet === Infinity ? '>80 km/u' : `≤${k.totEnMet} km/u`;
-    for (const veld of ['veiligheidsruimteZijdelings', 'voorwaarschuwingAfstand', 'bakenAfstandLangs', 'bakenAfstandInvoeging', 'taperLengte'] as const) {
+    for (const veld of ['veiligheidsruimteZijdelings', 'voorwaarschuwingAfstand', 'bakenAfstandLangs', 'bakenAfstandInvoeging', 'taperLengte', 'bufferVoor', 'bufferNa'] as const) {
       out.push({ sleutel: `snelheid ${label}: ${veld}`, ref: k[veld] });
     }
   }

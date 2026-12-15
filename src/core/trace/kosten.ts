@@ -68,6 +68,7 @@ export interface Uitvoeringskosten {
   uitgangspunten: string[];
 }
 
+const EIGEN_AFZETTING = new Set<Knelpunt['soort']>(['wegkruising open', 'perskuip', 'ontvangstkuip', 'afsluiting']);
 const cent = (x: number) => Math.round(x * 100) / 100;
 
 /** Symbolen van de detailtekening van een knelpunt: de bewaarde aanpassing, anders de automatische plaatsing. */
@@ -127,8 +128,10 @@ export function uitvoeringskosten(plan: Traceplan, prijzen: Materiaalprijzen = {
       if (eersteSet) { voeg(naam, 'Arbeid', { omschrijving: POST_PLAATSEN, aantal: 1, eenheid: 'keer' }, null); eersteSet = false; }
     }
 
-    // Knelpunten in deze week: eigen afzetting, zolang het werk ter plaatse is (minstens één dag).
-    for (const k of knelpunten.filter((x) => f.knelpunten.includes(x.id))) {
+    // Knelpunten in deze week met een eigen afzetting (kruising, kuip, afsluiting of een handmatig aangepaste tekening), zolang het
+    // werk ter plaatse is (minstens één dag). Bij de andere knelpunten (bushalte, school, kruispunt, rotonde, inrit) staat het
+    // voortschrijdende werkvak, dat hierboven al is geteld.
+    for (const k of knelpunten.filter((x) => f.knelpunten.includes(x.id) && (EIGEN_AFZETTING.has(x.soort) || x.aangepast))) {
       const sym = knelpuntTekening(k, wegvakken, plan);
       if (!sym.length) continue;
       const werkdagen = Math.max(1, dagen.filter((d) => d.tot > k.van && d.van < k.tot).length);
@@ -148,8 +151,8 @@ export function uitvoeringskosten(plan: Traceplan, prijzen: Materiaalprijzen = {
     uitgangspunten: [
       'Kosten van de tijdelijke verkeersmaatregelen, exclusief btw; het graafwerk zelf zit er niet in.',
       'Huur per kalenderdag van de week waarin het werk daar is; het voortschrijdende werkvak telt als één set die elke werkdag wordt verplaatst.',
-      'Per knelpunt een eigen afzetting voor de dagen dat het werk ter plaatse is, en één keer plaatsen en verwijderen.',
-      'Omleidingsborden tellen alleen mee waar de omleidingsroute al is bepaald; inritten zonder eigen tekening tellen niet mee.',
+      'Wegkruisingen in open ontgraving, pers- en ontvangstkuipen, afsluitingen en handmatig aangepaste knelpunten hebben een eigen afzetting voor de dagen dat het werk daar is, met één keer plaatsen en verwijderen. Bij bushaltes, scholen, kruispunten, rotondes en inritten staat het voortschrijdende werkvak.',
+      'Omleidingsborden tellen alleen mee waar de omleidingsroute al is bepaald.',
       'Wegvakken en knelpunten die nog op handmatig beoordelen staan hebben geen maatregel en dus geen kosten: het bedrag is dan een ondergrens.',
     ],
   };

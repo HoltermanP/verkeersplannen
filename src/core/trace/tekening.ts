@@ -8,7 +8,7 @@ import type { RuimteResultaat } from '../ruimte';
 import type { Fase, LngLat, Omgeving, Symbool } from '../types';
 import { legeIntake } from '../werktypes';
 import { basisProfiel, ruimteVanWegvak } from './classificatie';
-import { geldendType, moetHandmatig, typeCode, type Knelpunt, type Maatregeltype, type TraceInvoer, type Wegvak, type WegvakKenmerken } from './types';
+import { geldendType, moetHandmatig, typeCode, werkvakBreedte, type Knelpunt, type Maatregeltype, type TraceInvoer, type Wegvak, type WegvakKenmerken } from './types';
 
 export interface Tekenbasis { fase: Fase; omgeving: Omgeving; ruimte: RuimteResultaat; symbolen: Symbool[] }
 
@@ -17,7 +17,7 @@ export interface Tekenbasis { fase: Fase; omgeving: Omgeving; ruimte: RuimteResu
  * Met 'kuip' gelden de eigen breedte en het eigen dwarsprofiel van een pers- of ontvangstkuip, en wordt de kuip rondom afgezet.
  */
 export function tekenbasis(w: Wegvak, invoer: TraceInvoer, werkvak: LngLat[], type: Maatregeltype, naam: string, aanloop?: Aanloop, kuip?: { breedte: number; kenmerken: WegvakKenmerken }): Tekenbasis | null {
-  const breedte = kuip?.breedte ?? invoer.sleufBreedte;
+  const breedte = kuip?.breedte ?? werkvakBreedte(invoer);
   const r = ruimteVanWegvak(kuip?.kenmerken ?? w.kenmerken, breedte);
   if (!r || werkvak.length < 2) return null;
   const fase: Fase = { id: w.id, naam, werkvak, aanloop, positie: r.fase.positie, zijde: r.fase.zijde, werkvakBreedte: breedte, keuze: type, symbolenVergrendeld: false, symbolen: [], omleiding: [] };
@@ -68,8 +68,8 @@ export function principetypes(wegvakken: Wegvak[], invoer: TraceInvoer, trace: L
   return [...uit.values()].sort((a, b) => b.lengte - a.lengte);
 }
 
-/** Breedte van het werkvak op de detailtekening: de kuip bij een boring, anders de sleuf. */
-export const knelpuntBreedte = (k: Knelpunt, invoer: TraceInvoer) => k.kuip?.breedte ?? invoer.sleufBreedte;
+/** Breedte van het werkvak op de detailtekening: de kuip bij een boring, anders de sleuf met werkruimte. */
+export const knelpuntBreedte = (k: Knelpunt, invoer: TraceInvoer) => k.kuip?.breedte ?? werkvakBreedte(invoer);
 
 /** Tekenbasis van een knelpunt; een kuip rekent met zijn eigen maten en meting. Null als het dwarsprofiel ontbreekt. */
 export function knelpuntBasis(k: Knelpunt, w: Wegvak | undefined, invoer: TraceInvoer, type: Maatregeltype | null): Tekenbasis | null {

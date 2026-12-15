@@ -4,8 +4,7 @@
 import { jsPDF } from 'jspdf';
 import {
   knelpuntBasis, knelpuntBreedte,  aanloopMeldingen, afstandTekst, DOELGROEP_NAAM, geldendType, lengteWGS, maatTekst, maatvoering, moetHandmatig, naarDXF, principetypes, tekenbasis, toetsTraceEisen, traceTekeningOpmerkingen, traceToelichting, typeCode, zonderOmleidingsroute,
-  type Klant, type Knelpunt, type LngLat, type Maat, type Symbool, type Wegvak,
-} from '../../core';
+  type Klant, type Knelpunt, type LngLat, type Maat, type Symbool, type Wegvak, werkvakBreedte } from '../../core';
 import { A3, dwarsprofielBlok, kaartOpname, legenda, noordpijl, nederlandseMaten, nummerPaginas, opmerkingenBlok, RAND, ruimOp, schaalbalk, statusTekst as eisStatus, STIJL, tabel, tekenhoofd, maatOpmaakPdf, tekenMaatvoering, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
 import type { Plan } from './api';
 import { faseKleur } from './FaseringTab';
@@ -134,7 +133,7 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
     doc.setFontSize(11);
     [
       `Projectnummer: ${trace.projectnummer}`,
-      `Tracé: ${afstandTekst(lengte)}${opties.wegbeheerder ? ` van ${afstandTekst(plan0.trace.verwerking?.lengte ?? lengteWGS(trace.lijn))}` : ''}, sleuf ${trace.invoer.sleufBreedte} m breed, in ${gemeenten || '-'}`,
+      `Tracé: ${afstandTekst(lengte)}${opties.wegbeheerder ? ` van ${afstandTekst(plan0.trace.verwerking?.lengte ?? lengteWGS(trace.lijn))}` : ''}, sleuf ${trace.invoer.sleufBreedte} m breed (werkvak ${werkvakBreedte(trace.invoer)} m), in ${gemeenten || '-'}`,
       `Wegbeheerder(s): ${beheerders.join(', ')}`,
       `Uitvoering: start ${datumNL(trace.invoer.startdatum)}, ${trace.invoer.dagproductie} m per werkdag, werkvak maximaal ${trace.invoer.maxWerkvakLengte} m${fasen.length ? `, gereed ${datumNL(fasen[fasen.length - 1].tot)}` : ''}`,
       `Opdrachtgever / uitvoerder: ${klant ? [klant.bedrijf, klant.contactpersoon, klant.telefoon, klant.email].filter(Boolean).join(', ') : '[ontbreekt]'}`,
@@ -194,7 +193,7 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
       if (!basis) continue;
       doc.addPage('a3', 'landscape');
       const sym = basis.symbolen.filter((s) => !['WIU-OML', 'WIU-AFGESLOTEN'].includes(s.code ?? ''));
-      const { mmPerMeter } = await kaartPagina([...p.werkvak, ...sym.map((s) => s.positie)], 'bgt', { werkvakken: [{ lijn: p.werkvak, breedte: trace.invoer.sleufBreedte }], omleidingen: [] }, {}, basis.symbolen,
+      const { mmPerMeter } = await kaartPagina([...p.werkvak, ...sym.map((s) => s.positie)], 'bgt', { werkvakken: [{ lijn: p.werkvak, breedte: werkvakBreedte(trace.invoer) }], omleidingen: [] }, {}, basis.symbolen,
         { lijnen: maatvoering(p.werkvak, basis.symbolen, p.aanloop), kant: trace.invoer.zijde === 'links' ? -1 : 1 });
       const r = basis.ruimte;
       const y = kolom(`Principe ${p.sleutel}`, [
@@ -203,7 +202,7 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
         `Voet: ${p.type.voet} ${naamMaatregel(p.type.voet)}`,
         `Geldt voor ${afstandTekst(p.lengte)} in ${p.wegvakken.length} wegvak(ken): nr. ${p.wegvakken.map((w) => w.volgorde).join(', ')}`,
         `Getekend op het maatgevende wegvak ${p.wegvak.volgorde} (${p.wegvak.kenmerken.straat.waarde ?? '-'}, station ${station(p.wegvak.van)} - ${station(p.wegvak.tot)})`,
-        `Werkvak: ${Math.round(lengteWGS(p.werkvak))} x ${trace.invoer.sleufBreedte} m (${basis.fase.positie}), veiligheidsruimte ${r.veiligheidsruimte} m`,
+        `Werkvak: ${Math.round(lengteWGS(p.werkvak))} x ${werkvakBreedte(trace.invoer)} m (${basis.fase.positie}), veiligheidsruimte ${r.veiligheidsruimte} m`,
         `Rest rijbaan: ${r.restRijbaan} m (was ${r.rijbaan.origineel} m)`,
         'Ondergrond: BGT (PDOK)',
       ]);
@@ -312,7 +311,7 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
 /** DXF in RD-coördinaten via de bestaande DXF-schrijver: de wegvakken als werkvak, de knelpunten met hun symbolen en omleiding. */
 export function maakTraceplanDxf(plan0: Plan, wegbeheerder?: string): string {
   const plan = deelpakket(plan0, wegbeheerder);
-  const b = plan.trace.invoer.sleufBreedte;
+  const b = werkvakBreedte(plan.trace.invoer);
   const merk = openPunten(plan0).length ? ' [CONCEPT]' : '';
   return naarDXF([
     ...plan.wegvakken.map((w) => ({ fase: { werkvak: w.lijn, naam: `wegvak ${w.volgorde} ${codeVan(w)}${merk}`, werkvakBreedte: b, omleiding: [] }, symbolen: [] })),

@@ -305,3 +305,14 @@ describe('zijde van het werk uit de BGT', () => {
     expect(gemetenWerkzijde([rd(0, 60), rd(100, 60)], [rijbaan])).toBeNull();
   });
 });
+
+describe('rijplaten', () => {
+  it('kiest de kortste plaat die de sleuf met oplegging aan beide kanten overbrugt', async () => {
+    const { rijplaatLengte } = await import('../src/core/plaatsing');
+    expect(rijplaatLengte(0.6)).toBe(3);
+    expect(rijplaatLengte(2)).toBe(3);
+    expect(rijplaatLengte(2.5)).toBe(6);
+    expect(rijplaatLengte(5)).toBe(6);
+    expect(rijplaatLengte(5.5)).toBe(0);
+  });
+});
