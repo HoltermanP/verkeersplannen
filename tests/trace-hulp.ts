@@ -12,7 +12,7 @@ export const lijnX = (x0: number, x1: number, y: number): XY[] => [[X0 + x0, Y0 
 let volgnr = 1000;
 export function wegvak(x0: number, x1: number, over: Partial<NwbWegvak> = {}, y = 0): NwbWegvak {
   const id = volgnr++;
-  return { id, lijn: lijnX(x0, x1, y), straat: 'Teststraat', gemeente: 'Testdorp', beheerderSoort: 'G', beheerderNaam: 'Testdorp', bst: 'RB', frc: '6', jteBegin: id * 10, jteEind: id * 10 + 1, ...over };
+  return { id, lijn: lijnX(x0, x1, y), straat: 'Teststraat', gemeente: 'Testdorp', beheerderSoort: 'G', beheerderNaam: 'Testdorp', bst: 'RB', frc: '6', jteBegin: id * 10, jteEind: id * 10 + 1, rijrichting: 'B', gemeentecode: '9999', ...over };
 }
 
 export interface WegOpties { lengte?: number; rijbaan?: number; snelheid?: number; kom?: boolean; fietspad?: boolean; voetpad?: boolean; over?: Partial<NwbWegvak> }

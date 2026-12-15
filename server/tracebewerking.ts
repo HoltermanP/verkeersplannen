@@ -3,19 +3,23 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { naarRD } from '../src/core/geo';
 import { CATALOGUS } from '../src/core/maatregelen';
-import { standaardBeslistabel, VELD_LABEL } from '../src/core/trace/beslistabel';
+import { heeftEenrichtingRegel, metEenrichtingRegel, standaardBeslistabel, VELD_LABEL } from '../src/core/trace/beslistabel';
+import { BRONDATA_VERSIE } from '../src/core/trace/brondata';
+import type { GebiedProfiel, GemeenteProfiel } from '../src/core/profiel/types';
+import type { ProfielBronnen } from '../src/core/profiel/resolve';
 import { groepeer } from '../src/core/trace/classificatie';
 import { faseer } from '../src/core/trace/fasering';
 import { detecteerKnelpunten, kruisingenVan } from '../src/core/trace/knelpunten';
 import { verwerkTrace } from '../src/core/trace/verwerk';
 import {
-  geldendType, moetHandmatig, typeCode, type Beslisregel, type BeslistabelVersie, type Gebruiker, type Maatregeltype, type Prijsinstelling, type Trace, type TraceInvoer,
+  geldendType, moetHandmatig, typeCode, type Beslisregel, type BeslistabelVersie, type Gebruiker, type Maatregeltype, type Prijsinstelling, type Telling, type Trace, type TraceInvoer,
 } from '../src/core/trace/types';
 import { standaardInvoer } from '../src/core/trace/types';
 import type { OmleidingAdvies, LngLat, Symbool } from '../src/core/types';
 import { ik, NAAM_STANDAARD } from './ik';
 import { haalBrondata } from './bronnen';
-import { nu } from './db';
+import { db, nu } from './db';
+import { ndwIndex, werkenLangsTrace } from './ndw';
 import { beslistabel, brondata, fasen, instelling, knelpunten, log, PRIJS_STANDAARD, traces, transactie, wegvakken, zetInstelling } from './tracedb';
 import { controleerInvoer, controleerLijn, planVan } from './trace';
 import { leesPdf, lijnUitPunten, PdfFout } from './pdftrace';
@@ -52,10 +56,25 @@ function controleerRegels(regels: unknown): string | null {
 /** De eerste versie van de beslistabel komt uit de regels die al in de app zitten. */
 function zorgVoorBeslistabel(): BeslistabelVersie {
   const l = beslistabel.laatste();
-  if (l) return l;
+  if (l) {
+    // Eenmalig: bestaande tabellen krijgen de regel voor eenrichtingswegen erbij, als nieuwe versie. Wie de regel daarna weghaalt, houdt dat zo.
+    if (heeftEenrichtingRegel(l.regels) || instelling('beslistabel-eenrichting', { gedaan: false }).gedaan) return l;
+    const nieuw: BeslistabelVersie = { versie: l.versie + 1, aangemaakt: nu(), door: 'systeem', omschrijving: 'Regel A1-eenrichting toegevoegd: op een weg met eenrichtingsverkeer volstaat een versmalling zodra één rijstrook open blijft', vergrendeld: false, regels: metEenrichtingRegel(l.regels) };
+    beslistabel.bewaar(nieuw);
+    zetInstelling('beslistabel-eenrichting', { gedaan: true });
+    return nieuw;
+  }
+  zetInstelling('beslistabel-eenrichting', { gedaan: true });
   const v: BeslistabelVersie = { versie: 1, aangemaakt: nu(), door: 'systeem', omschrijving: 'Eerste vulling uit de bestaande beslisregels (maatregelen.ts) en de regelset (crow96b.ts)', vergrendeld: false, regels: standaardBeslistabel() };
   beslistabel.bewaar(v);
   return v;
+}
+
+/** Gemeente- en gebiedsprofielen uit de database, voor de regels van de wegbeheerder per wegvak. */
+function profielBronnen(): ProfielBronnen {
+  const gemeenten: Record<string, GemeenteProfiel> = {};
+  for (const r of db.prepare('SELECT data FROM gemeente_profielen').all() as { data: string }[]) { const g = JSON.parse(r.data) as GemeenteProfiel; gemeenten[g.code] = g; }
+  return { gemeenten, gebieden: (db.prepare('SELECT data FROM gebied_profielen').all() as { data: string }[]).map((r) => JSON.parse(r.data) as GebiedProfiel) };
 }
 
 export function registreerBewerking(app: FastifyInstance) {
@@ -80,17 +99,19 @@ export function registreerBewerking(app: FastifyInstance) {
     wegvakken.vervang(t.id, wv);
     const kp = d ? detecteerKnelpunten(t.lijn.map(naarRD), t.invoer, t.methodes, d, wv, knelpunten.van(t.id), undefined, ((t.beslistabelVersie ? beslistabel.versie(t.beslistabelVersie) : undefined) ?? beslistabel.laatste())?.regels ?? []) : knelpunten.van(t.id);
     knelpunten.vervang(t.id, kp);
-    fasen.vervang(t.id, faseer(t.verwerking?.lengte ?? 0, t.invoer, wv, kp));
+    fasen.vervang(t.id, faseer(t.verwerking?.lengte ?? 0, t.invoer, wv, kp, t.verwerking?.anderWerk));
   }
 
   // ---------- Verwerken: bronnen ophalen, segmenteren, classificeren, knelpunten, faseren ----------
-  async function verwerk(t: Trace, g: Gebruiker, vers = false) {
+  async function verwerk(t: Trace, g: Gebruiker, vers = false, uitvalLaten = false) {
     const sleutel = lijnSleutel(t);
     let data = vers ? undefined : brondata.van(t.id, sleutel);
-    // bewaarde brondata met uitval niet hergebruiken: opnieuw proberen
-    if (!data || data.uitval.length) data = await haalBrondata(t.lijn.map(naarRD), osm);
+    // bewaarde brondata met uitval of van een oudere opbouw niet hergebruiken: opnieuw ophalen
+    if (!data || (data.versie ?? 1) < BRONDATA_VERSIE || (data.uitval.length && !uitvalLaten)) data = await haalBrondata(t.lijn.map(naarRD), osm);
     const tabel = zorgVoorBeslistabel();
-    const r = verwerkTrace(t, data, tabel, { wegvakken: wegvakken.van(t.id), knelpunten: knelpunten.van(t.id) });
+    let ander: Parameters<typeof verwerkTrace>[6];
+    try { const idx = await ndwIndex(); ander = { werken: werkenLangsTrace(idx.situaties, t.lijn, 100, t.invoer.startdatum), stand: idx.stand || idx.opgehaald }; } catch (e) { ander = { fout: (e as Error).message }; }
+    const r = verwerkTrace(t, data, tabel, { wegvakken: wegvakken.van(t.id), knelpunten: knelpunten.van(t.id) }, undefined, profielBronnen(), ander);
     transactie(() => {
       brondata.bewaar(t.id, sleutel, data);
       if (!tabel.vergrendeld) beslistabel.bewaar({ ...tabel, vergrendeld: true });
@@ -160,7 +181,7 @@ export function registreerBewerking(app: FastifyInstance) {
   app.post('/api/traces/:id/faseer', async (req: Rq, rep) => {
     const o = open(req, rep);
     if (!o) return;
-    fasen.vervang(o.t.id, faseer(o.t.verwerking?.lengte ?? 0, o.t.invoer, wegvakken.van(o.t.id), knelpunten.van(o.t.id)));
+    fasen.vervang(o.t.id, faseer(o.t.verwerking?.lengte ?? 0, o.t.invoer, wegvakken.van(o.t.id), knelpunten.van(o.t.id), o.t.verwerking?.anderWerk));
     return planVan(o.t.id);
   });
 
@@ -193,6 +214,31 @@ export function registreerBewerking(app: FastifyInstance) {
     });
     return planVan(o.t.id);
   });
+  // Telling per wegvak: vervangt het kental voor intensiteit en vrachtaandeel; daarna wordt opnieuw geclassificeerd.
+  app.post('/api/traces/:id/wegvakken/:oid/telling', async (req: Rq<{ intensiteit: number | null; vrachtAandeel?: number | null; bron?: string; heleStraat?: boolean }>, rep) => {
+    const o = open(req, rep);
+    if (!o) return;
+    const w = wegvakken.een(req.params.oid!);
+    if (!w) return rep.code(404).send({ fout: 'Wegvak niet gevonden.' });
+    const b = req.body ?? ({} as { intensiteit: number | null });
+    let telling: Telling | undefined;
+    if (b.intensiteit !== null) {
+      const i = Number(b.intensiteit), v = b.vrachtAandeel === null || b.vrachtAandeel === undefined ? null : Number(b.vrachtAandeel), bron = String(b.bron ?? '').trim();
+      if (!(i >= 1 && i <= 20000)) return rep.code(400).send({ fout: 'Vul de intensiteit in het maatgevende uur in (1 tot 20.000 mvt/u, beide richtingen samen).' });
+      if (v !== null && !(v >= 0 && v <= 1)) return rep.code(400).send({ fout: 'Het aandeel vrachtverkeer ligt tussen 0 en 100%.' });
+      if (bron.length < 3) return rep.code(400).send({ fout: 'Vermeld de herkomst van de telling (bijvoorbeeld telling gemeente met datum, of verkeersmodel).' });
+      telling = { intensiteit: Math.round(i), vrachtAandeel: v, bron: bron.slice(0, 300), ...wie(o.g) };
+    }
+    const straat = w.kenmerken.straat.waarde;
+    const doel = b.heleStraat && straat ? wegvakken.van(o.t.id).filter((x) => x.kenmerken.straat.waarde === straat) : [w];
+    transactie(() => {
+      for (const x of doel) { x.telling = telling; wegvakken.bewaar(x); }
+      const oud = w.telling ? { intensiteit: w.telling.intensiteit, vrachtAandeel: w.telling.vrachtAandeel, bron: w.telling.bron } : 'kental van de app';
+      log(o.t.id, o.g, telling ? 'telling ingevoerd' : 'telling verwijderd', doel.length > 1 ? `${doel.length} wegvakken ${straat}` : `wegvak ${w.volgorde} (${Math.round(w.van)}-${Math.round(w.tot)} m)`, oud, telling ? { intensiteit: telling.intensiteit, vrachtAandeel: telling.vrachtAandeel, bron: telling.bron } : 'kental van de app');
+    });
+    await verwerk(o.t, o.g, false, true);
+    return planVan(o.t.id);
+  });
   // ---------- Aanpassingen per knelpunt ----------
   app.post('/api/traces/:id/knelpunten/:oid/aanpassing', async (req: Rq<{ symbolen: Symbool[]; maatregel: Maatregeltype | null; toelichting: string }>, rep) => {
     const o = open(req, rep);
@@ -210,7 +256,7 @@ export function registreerBewerking(app: FastifyInstance) {
       k.aangepast = { toelichting, ...wie(o.g) };
       knelpunten.bewaar(k);
       log(o.t.id, o.g, 'knelpunt aangepast', `${k.naam} (${Math.round(k.station)} m)`, oud, { maatregel: k.maatregel ? typeCode(k.maatregel) : null, symbolen: k.symbolen.length }, toelichting);
-      fasen.vervang(o.t.id, faseer(o.t.verwerking?.lengte ?? 0, o.t.invoer, wegvakken.van(o.t.id), knelpunten.van(o.t.id)));
+      fasen.vervang(o.t.id, faseer(o.t.verwerking?.lengte ?? 0, o.t.invoer, wegvakken.van(o.t.id), knelpunten.van(o.t.id), o.t.verwerking?.anderWerk));
     });
     return planVan(o.t.id);
   });
@@ -225,7 +271,7 @@ export function registreerBewerking(app: FastifyInstance) {
       k.omleidingLijn = req.body.lijn.length >= 2 ? req.body.lijn : undefined;
       knelpunten.bewaar(k);
       log(o.t.id, o.g, k.omleidingLijn ? 'omleiding bepaald' : 'omleiding verwijderd', `${k.naam} (${Math.round(k.station)} m)`, null, k.omleiding ? { routes: k.omleiding.routes.map((r) => `${r.doelgroep}: ${Math.round(r.lengte)} m`), bron: k.omleiding.bron } : null);
-      fasen.vervang(o.t.id, faseer(o.t.verwerking?.lengte ?? 0, o.t.invoer, wegvakken.van(o.t.id), knelpunten.van(o.t.id)));
+      fasen.vervang(o.t.id, faseer(o.t.verwerking?.lengte ?? 0, o.t.invoer, wegvakken.van(o.t.id), knelpunten.van(o.t.id), o.t.verwerking?.anderWerk));
     });
     return planVan(o.t.id);
   });

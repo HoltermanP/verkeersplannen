@@ -19,7 +19,7 @@ export function WegvakkenTab({ plan, zetPlan }: TraceTabProps) {
   useEffect(() => { if (trace.lijn.length >= 2) setTimeout(() => kaart.current?.zoomNaar(trace.lijn), 400); }, [trace.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function verwerk(vers: boolean) {
-    setFout(''); setBezig('Bronnen ophalen (NWB, BGT, Wegkenmerkendatabase, OpenStreetMap) en tracé verwerken...');
+    setFout(''); setBezig('Bronnen ophalen (NWB, BGT, Wegkenmerkendatabase, OpenStreetMap, NDW) en tracé verwerken...');
     try { zetPlan(await tapi.verwerk(trace.id, vers)); } catch (e) { setFout((e as Error).message); }
     setBezig('');
   }
@@ -87,6 +87,41 @@ export function WegvakkenTab({ plan, zetPlan }: TraceTabProps) {
   );
 }
 
+/** Telling invoeren in plaats van het kental: de drempels voor voorrangsregeling, verkeerslichten en fietsers op de rijbaan hangen aan de intensiteit. */
+function TellingInvoer({ w, doe }: { w: Wegvak; doe: (b: { intensiteit: number | null; vrachtAandeel?: number | null; bron?: string; heleStraat?: boolean }) => Promise<void> }) {
+  const t = w.telling;
+  const [open, setOpen] = useState(false);
+  const [intensiteit, setIntensiteit] = useState(t ? String(t.intensiteit) : '');
+  const [vracht, setVracht] = useState(t && t.vrachtAandeel !== null ? String(Math.round(t.vrachtAandeel * 100)) : '');
+  const [bron, setBron] = useState(t?.bron ?? '');
+  const [heleStraat, setHeleStraat] = useState(true);
+  const i = Number(intensiteit.replace(',', '.')), v = vracht.trim() === '' ? null : Number(vracht.replace(',', '.')) / 100;
+  const geldig = i >= 1 && i <= 20000 && (v === null || (v >= 0 && v <= 1)) && bron.trim().length >= 3;
+  if (!open) {
+    return (
+      <p className="hint">
+        {t ? `Telling ingevoerd door ${t.naam} op ${tijdNL(t.op)}: ${t.bron}. ` : 'Intensiteit en vrachtaandeel zijn kentallen per wegcategorie. '}
+        <button onClick={() => setOpen(true)}>{t ? 'Telling wijzigen' : 'Telling invoeren'}</button>
+        {t && <> <button onClick={() => doe({ intensiteit: null, heleStraat })}>Terug naar kental</button></>}
+      </p>
+    );
+  }
+  return (
+    <div className="kaartje" style={{ margin: '8px 0' }}>
+      <div className="rij">
+        <label>Intensiteit maatgevend uur, beide richtingen (mvt/u) <input type="number" min={1} max={20000} value={intensiteit} onChange={(e) => setIntensiteit(e.target.value)} style={{ width: 90 }} /></label>
+        <label>Vracht (%) <input type="number" min={0} max={100} placeholder="kental" value={vracht} onChange={(e) => setVracht(e.target.value)} style={{ width: 70 }} /></label>
+      </div>
+      <input className="toelichting" placeholder="Herkomst (verplicht): bijvoorbeeld telling gemeente, datum, of verkeersmodel" value={bron} onChange={(e) => setBron(e.target.value)} />
+      {w.kenmerken.straat.waarde && <label className="vinkjes"><input type="checkbox" checked={heleStraat} onChange={(e) => setHeleStraat(e.target.checked)} /> Ook voor de andere wegvakken van {w.kenmerken.straat.waarde}</label>}
+      <div className="rij">
+        <button className="primair" disabled={!geldig} onClick={async () => { await doe({ intensiteit: i, vrachtAandeel: v, bron, heleStraat }); setOpen(false); }}>Telling vastleggen en opnieuw classificeren</button>
+        <button onClick={() => setOpen(false)}>Annuleren</button>
+      </div>
+    </div>
+  );
+}
+
 function Detail({ w, plan, zetPlan, setFout }: { w: Wegvak; plan: TraceTabProps['plan']; zetPlan: TraceTabProps['zetPlan']; setFout: (s: string) => void }) {
   const k = w.kenmerken, c = w.classificatie;
   const type = geldendType(w);
@@ -117,8 +152,12 @@ function Detail({ w, plan, zetPlan, setFout }: { w: Wegvak; plan: TraceTabProps[
         <dt>Afstand tot rijbaan</dt><dd><KenmerkWaarde k={k.afstandTotRijbaan} toon={m} /> (rijbaan <KenmerkWaarde k={k.rijbaanZijde} /> van de sleuf)</dd>
         <dt>Diepte in rijbaan</dt><dd><KenmerkWaarde k={k.diepteInRijbaan} toon={m} /></dd>
         <dt>Buslijn</dt><dd><KenmerkWaarde k={k.busroute} toon={jaNee} /></dd>
-        <dt>Intensiteit</dt><dd><KenmerkWaarde k={k.intensiteit} toon={(v) => `${v} mvt/u`} /></dd>
+        {k.eenrichting && <><dt>Rijrichting</dt><dd><KenmerkWaarde k={k.eenrichting} toon={(v) => (v ? 'eenrichtingsverkeer' : 'beide richtingen')} />{k.rijstroken && k.rijstroken.waarde !== null && <>, <KenmerkWaarde k={k.rijstroken} toon={(v) => `${v} rijstrook${v === 1 ? '' : 'en'}`} /></>}</dd></>}
+        {k.fietsstrook && <><dt>Fietsstrook</dt><dd><KenmerkWaarde k={k.fietsstrook} toon={jaNee} /></dd></>}
+        {k.parkeerBreedte && <><dt>Parkeerstrook</dt><dd><KenmerkWaarde k={k.parkeerBreedte} toon={(v) => (v ? `${m(v)} aan de werkzijde` : 'geen aan de werkzijde')} /></dd></>}
+        <dt>Intensiteit</dt><dd><KenmerkWaarde k={k.intensiteit} toon={(v) => `${v} mvt/u`} />, vracht <KenmerkWaarde k={k.vrachtAandeel} toon={(v) => `${Math.round(v * 100)}%`} /></dd>
       </dl>
+      <TellingInvoer w={w} doe={(b) => doe(() => tapi.telling(plan.trace.id, w.id, b))} />
       <details>
         <summary>Verantwoording beslistabel ({c.regels.length} regels)</summary>
         <p className="hint">Gebruikte regels: {c.regels.join(', ') || 'geen'}. NWB-wegvakken: {w.nwbWegvakken.join(', ') || 'geen'}.</p>

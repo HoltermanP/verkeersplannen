@@ -5,7 +5,7 @@
 import { naarRD } from '../geo';
 import { isFeestdag, isWeekend, plusDagen, s2d } from '../kalender';
 import { dichtstOpLijn } from './ruimtelijk';
-import { geldendType, moetHandmatig, typeCode, type Faseconflict, type Knelpunt, type TraceFase, type TraceInvoer, type Wegvak } from './types';
+import { geldendType, moetHandmatig, typeCode, type Faseconflict, type Knelpunt, type TraceFase, type TraceInvoer, type Wegvak, type WerkLangsTrace } from './types';
 
 export interface Werkdag {
   datum: string;
@@ -62,7 +62,7 @@ export function dagplanning(lengte: number, invoer: TraceInvoer, knelpunten: Kne
 /** Sluit dit knelpunt of wegvak een weg af (omleiding nodig)? */
 const isAfsluiting = (k: Knelpunt) => k.soort === 'afsluiting' || (k.maatregel ? ['A5', 'A6'].includes(k.maatregel.auto) : false);
 
-export function faseer(lengte: number, invoer: TraceInvoer, wegvakken: Wegvak[], knelpunten: Knelpunt[]): TraceFase[] {
+export function faseer(lengte: number, invoer: TraceInvoer, wegvakken: Wegvak[], knelpunten: Knelpunt[], anderWerk: WerkLangsTrace[] = []): TraceFase[] {
   const dagen = dagplanning(lengte, invoer, knelpunten);
   const weken = new Map<string, Werkdag[]>();
   for (const d of dagen) weken.set(isoWeek(d.datum), [...(weken.get(isoWeek(d.datum)) ?? []), d]);
@@ -101,6 +101,12 @@ export function faseer(lengte: number, invoer: TraceInvoer, wegvakken: Wegvak[],
     }
     if (nummer === 0 && invoer.dagproductie > invoer.maxWerkvakLengte) {
       conflicten.push({ ernst: 'waarschuwing', tekst: `De dagproductie (${invoer.dagproductie} m) is groter dan de maximale werkvaklengte (${invoer.maxWerkvakLengte} m): het werkvak schuift per dag meer dan één keer op. De afzetting moet dan binnen de dag worden verplaatst.`, betreft: [] });
+    }
+    // Werk of evenementen van anderen (NDW) die in deze week bij dit stuk tracé liggen.
+    for (const a of anderWerk) {
+      if (a.van > laatsteDag || a.tot < eersteDag || a.stationVan > tot + 100 || a.stationTot < van - 100) continue;
+      const periode = a.tot.startsWith('9999') ? `vanaf ${a.van}` : `${a.van} t/m ${a.tot}`;
+      conflicten.push({ ernst: 'waarschuwing', tekst: `${a.soort === 'evenement' ? 'Evenement' : 'Werk van een andere partij'}${a.bron ? ` (${a.bron})` : ''} op ${a.afstand} m van het tracé rond ${Math.round((a.stationVan + a.stationTot) / 2)} m, ${periode}${a.afsluiting ? ', met afsluiting' : ''}: ${a.omschrijving || 'geen omschrijving'}. Afstemmen met de wegbeheerder; de maatregelen en omleidingen mogen elkaar niet kruisen.`, betreft: [] });
     }
     const handmatig = wv.filter(moetHandmatig);
     if (handmatig.length) conflicten.push({ ernst: 'waarschuwing', tekst: `${handmatig.length} wegvak(ken) in deze week staan op handmatig beoordelen (wegvak ${handmatig.map((w) => w.volgorde).join(', ')}).`, betreft: handmatig.map((w) => w.id) });

@@ -1,4 +1,4 @@
-import { vulInstellingenAan, type AnderWerk, type CrowInvulling, type Factuur, type FactuurVoorstel, type GebiedProfiel, type GemeenteProfiel, type Instellingen, type Intake, type Klant, type LngLat, type Project } from '../core';
+import { vulInstellingenAan, type AnderWerk, type CrowInvulling, type Factuur, type FactuurVoorstel, type GebiedProfiel, type GemeenteProfiel, type Instellingen, type Intake, type Klant, type LngLat, type Project, type Wegcategorie } from '../core';
 
 /** Fout van de server, met de HTTP-status (409 = intussen elders gewijzigd of nog in gebruik). */
 export class ApiFout extends Error {
@@ -53,6 +53,7 @@ export const api = {
   nieuweFactuur: (f: FactuurVoorstel) => vraag<Factuur>('/api/facturen', { method: 'POST', body: json(f) }),
   bewaarFactuur: (f: Factuur) => vraag<Factuur>(`/api/facturen/${f.id}`, { method: 'PUT', body: json(f) }),
   werken: (lijnen: LngLat[][], straal: number) => vraag<{ stand: string; werken: AnderWerk[] }>('/api/werken', { method: 'POST', body: json({ lijnen, straal }) }),
+  wegkenmerken: (lijn: LngLat[]) => vraag<{ wegvak: { id: number; straat: string; eenrichting: boolean } | null; snelheid: number | null; binnenKom: boolean | null; wegcategorie: Wegcategorie | null; wegcategorieTekst: string; uitval: string[] }>('/api/wegkenmerken', { method: 'POST', body: json({ lijn }) }),
   osm: (query: string) => vraag<{ elements: OsmElement[]; osm3s?: { timestamp_osm_base?: string } }>('/api/osm', { method: 'POST', body: json({ query }) }),
 };
 

@@ -286,7 +286,7 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
     w2.tabel(['Nr', 'Station', 'Straat', 'Wegbeheerder', 'km/u', 'Kom', 'Type', 'Herkomst'], wegvakken.map((w) => [
       w.volgorde, `${station(w.van)} - ${station(w.tot)}`, w.kenmerken.straat.waarde ?? '-', beheerderVan(w), w.kenmerken.maxSnelheid.waarde ?? '?', w.kenmerken.binnenKom.waarde === null ? '?' : w.kenmerken.binnenKom.waarde ? 'binnen' : 'buiten',
       moetHandmatig(w) ? 'HANDMATIG' : typeCode(geldendType(w)!),
-      w.override ? `Met de hand door ${w.override.naam}: ${w.override.toelichting}` : moetHandmatig(w) ? w.classificatie.handmatig.join(' ') : `Beslistabel (${w.classificatie.regels.join(', ')})${w.classificatie.plaatshouders.length ? ', deels nog te verifiëren regels' : ''}`,
+      (w.override ? `Met de hand door ${w.override.naam}: ${w.override.toelichting}` : moetHandmatig(w) ? w.classificatie.handmatig.join(' ') : `Beslistabel (${w.classificatie.regels.join(', ')})${w.classificatie.plaatshouders.length ? ', deels nog te verifiëren regels' : ''}`) + (w.classificatie.opmerkingen ?? []).filter((o) => /parkeerverbod|suggestiestrook/i.test(o)).map((o) => ` ${o}`).join(''),
     ]));
     const inritten = knelpunten.filter((k) => k.soort === 'inrit');
     if (inritten.length && !opties.metInritten) {

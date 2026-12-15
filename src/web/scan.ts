@@ -5,6 +5,8 @@ import {
 import { api, type OsmElement } from './api';
 import { PDOK, ogcItems, omgekeerd, type Feature } from './pdok';
 
+const WKD = 'Wegkenmerkendatabase (RWS/NDW)';
+
 export interface ScanVoortgang { stap: string; status: 'bezig' | 'klaar' | 'fout'; detail?: string }
 
 const od = <T,>(waarde: T, toelichting: string): Bronwaarde<T> => ({ waarde, bron: 'open data', toelichting });
@@ -35,6 +37,12 @@ export async function omgevingsscan(
 ): Promise<Omgeving> {
   const o: Omgeving = structuredClone(vorige ?? legeOmgeving());
   o.waarschuwingen = [];
+  // Waarden die een eerdere scan uit de Wegkenmerkendatabase las, vervallen eerst: het werkvak kan verplaatst zijn.
+  const uitWkd = (b: Bronwaarde<unknown>) => b.bron === 'open data' && (b.toelichting ?? '').startsWith(WKD);
+  if (uitWkd(o.maxSnelheid)) o.maxSnelheid = { ...o.maxSnelheid, bron: 'geschat' };
+  if (uitWkd(o.binnenBebouwdeKom)) o.binnenBebouwdeKom = { ...o.binnenBebouwdeKom, bron: 'geschat' };
+  if (uitWkd(o.wegcategorie)) o.wegcategorie = { ...o.wegcategorie, bron: 'geschat' };
+  let snelheidUitWkd = false;
   const midden = middenpunt(werkvak);
   const lijn = werkvak.length >= 2 ? werkvak : [werkvak[0], werkvak[0]];
 
@@ -89,6 +97,19 @@ export async function omgevingsscan(
     if (o.wegcategorie.bron === 'geschat') o.wegcategorie = { waarde: categorieUitNWB(soort, best.frc), bron: 'geschat', toelichting: `Afgeleid uit NWB (beheerder ${soort}, frc ${best.frc}); bevestigen` };
     if (!o.straatnaam.waarde && best.stt_naam) o.straatnaam = od(String(best.stt_naam), 'NWB');
     return `${best.stt_naam ?? ''}, beheerder ${best.wegbehnaam ?? soort}`;
+  });
+
+  // 2b. Snelheid, bebouwde kom en wegcategorie uit de Wegkenmerkendatabase: dezelfde bron als bij het tracéplan.
+  // Lukt dit niet, dan volgen hieronder de terugvalbronnen (OpenStreetMap voor de snelheid, adressen uit de BAG voor de kom).
+  await stap('Snelheid, bebouwde kom en wegcategorie (Wegkenmerkendatabase)', async () => {
+    const k = await api.wegkenmerken(lijn);
+    if (!k.wegvak) throw new Error('geen weg voor autoverkeer binnen 30 m');
+    if (k.snelheid && o.maxSnelheid.bron !== 'handmatig') { o.maxSnelheid = od(k.snelheid, `${WKD}, NWB-wegvak ${k.wegvak.id}`); snelheidUitWkd = true; }
+    if (k.binnenKom !== null && o.binnenBebouwdeKom.bron !== 'handmatig') o.binnenBebouwdeKom = od(k.binnenKom, k.binnenKom ? `${WKD}: binnen de komgrens` : `${WKD}: wegvak ligt niet binnen een komgrens`);
+    if (k.wegcategorie && o.wegcategorie.bron !== 'handmatig') o.wegcategorie = od(k.wegcategorie, `${WKD}: ${k.wegcategorieTekst}`);
+    if (k.wegvak.eenrichting) o.waarschuwingen.push('Eenrichtingsverkeer volgens het NWB. De app toetst de resterende rijbaan op verkeer in twee richtingen; op deze weg volstaat één rijstrook.');
+    if (k.uitval.length) o.waarschuwingen.push(`Niet bereikbaar: ${k.uitval.join(', ')}. Daarvoor is de terugvalbron gebruikt.`);
+    return `${k.snelheid ? `${k.snelheid} km/u` : 'snelheid niet gevonden'}, ${k.binnenKom === null ? 'kom onbekend' : k.binnenKom ? 'binnen de kom' : 'buiten de kom'}${k.wegcategorieTekst ? `, ${k.wegcategorieTekst}` : ''}${k.wegvak.eenrichting ? ', eenrichtingsverkeer' : ''}`;
   });
 
   // 3. Wegprofiel uit BGT
@@ -158,7 +179,7 @@ out tags;`;
     const pos = (e: OsmElement): LngLat => [e.lon ?? e.center?.lon ?? lon, e.lat ?? e.center?.lat ?? lat];
     const wegen = els.filter((e) => e.type === 'way' && e.tags?.highway && !['footway', 'cycleway', 'path', 'steps', 'service'].includes(e.tags.highway));
     const snelheden = wegen.map((w) => parseInt(w.tags?.maxspeed ?? '', 10)).filter((x) => !isNaN(x));
-    if (snelheden.length && o.maxSnelheid.bron !== 'handmatig') {
+    if (snelheden.length && o.maxSnelheid.bron !== 'handmatig' && !snelheidUitWkd) {
       const v = Math.max(...snelheden);
       o.maxSnelheid = od(v, `OpenStreetMap maxspeed (${wegen.find((w) => w.tags?.maxspeed)?.tags?.name ?? 'weg'}); controleer met NDW Wegkenmerkendatabase`);
     }
@@ -264,9 +285,14 @@ async function meetFase(werkvak: LngLat[], vorige: FaseOmgeving | undefined, o: 
     const best = f.map((x) => ({ x, d: afstandTotLijn(midden, lijnVan(x.geometry)) })).sort((a, b) => a.d - b.d)[0]?.x.properties;
     if (best?.stt_naam) straatnaam = od(String(best.stt_naam), `NWB wegvak ${best.wvk_id}`);
   } catch { /* straat van het project blijft staan */ }
-  // snelheid uit OpenStreetMap; lukt dat niet, dan de snelheid van het project
+  // snelheid uit de Wegkenmerkendatabase, anders uit OpenStreetMap; lukt geen van beide, dan de snelheid van het project
   let maxSnelheid = o.maxSnelheid;
+  let uitWkd = false;
   try {
+    const k = await api.wegkenmerken(werkvak);
+    if (k.snelheid) { maxSnelheid = od(k.snelheid, `${WKD}, NWB-wegvak ${k.wegvak?.id}`); uitWkd = true; }
+  } catch { /* terugval hieronder */ }
+  if (!uitWkd) try {
     const res = await api.osm(`[out:json][timeout:15];way(around:15,${midden[1]},${midden[0]})["highway"]["maxspeed"];out tags;`);
     const snelheden = (res.elements ?? []).filter((e) => !['footway', 'cycleway', 'path', 'steps', 'service'].includes(e.tags?.highway ?? '')).map((e) => parseInt(e.tags?.maxspeed ?? '', 10)).filter((x) => !isNaN(x));
     if (snelheden.length) maxSnelheid = od(Math.max(...snelheden), 'OpenStreetMap maxspeed bij het werkvak van deze fase');

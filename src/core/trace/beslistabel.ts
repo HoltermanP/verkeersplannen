@@ -15,7 +15,7 @@ export const VELD_LABEL: Record<Invoerveld, string> = {
   restRijbaan: 'Resterende rijbaan (m)', werkvakLengte: 'Werkvaklengte (m)', pae: 'Intensiteit (pae/u)', intensiteit: 'Intensiteit (mvt/u)',
   busOfVracht: 'Bus of veel vracht', afsluitingToegestaan: 'Afsluiting toegestaan', fietsGeraakt: 'Fietsers geraakt', fietsvoorziening: 'Fietsvoorziening',
   fietsRest: 'Rest fietspad (m)', ruimteTijdelijkFiets: 'Ruimte tijdelijk fietspad (m)', voetGeraakt: 'Voetgangers geraakt', voetRest: 'Rest voetpad (m)',
-  ruimteTijdelijkVoet: 'Ruimte tijdelijk voetpad (m)', autoMaatregel: 'Maatregel autoverkeer',
+  ruimteTijdelijkVoet: 'Ruimte tijdelijk voetpad (m)', autoMaatregel: 'Maatregel autoverkeer', eenrichting: 'Eenrichtingsverkeer',
 };
 
 function past(v: Voorwaarde, x: number | string | boolean): boolean {
@@ -59,6 +59,29 @@ function vanWaarden(...ws: CrowWaarde<unknown>[]): { bron: string; status: CrowS
   return { bron: [...new Set(ws.map((w) => w.bron))].join('; '), status };
 }
 
+/**
+ * Regel voor eenrichtingswegen: er hoeft maar één rijstrook open te blijven, dus een versmalling volstaat zodra die
+ * strook past. Zonder deze regel wordt een eenrichtingsstraat aan de breedte voor twee richtingen getoetst.
+ */
+export function eenrichtingRegel(volgorde: number): Beslisregel {
+  const w = CROW96B.breedtes.rijbaanMinEenStrook;
+  return {
+    id: 'A1-eenrichting', modaliteit: 'auto', volgorde, maatregel: 'A1', ...vanWaarden(w),
+    voorwaarden: [{ veld: 'eenrichting', op: '=', waarde: true }, { veld: 'restRijbaan', op: '>=', waarde: w.waarde }],
+    toelichting: 'Versmalling op een weg met eenrichtingsverkeer; de ene rijstrook blijft open.',
+  };
+}
+export const heeftEenrichtingRegel = (regels: Beslisregel[]) => regels.some((r) => r.voorwaarden.some((x) => x.veld === 'eenrichting'));
+/** Voeg de eenrichtingsregel toe aan een bestaande tabel, direct vóór de eerste regel voor autoverkeer die de rijbaan inneemt. */
+export function metEenrichtingRegel(regels: Beslisregel[]): Beslisregel[] {
+  if (heeftEenrichtingRegel(regels)) return regels;
+  const auto = regels.filter((r) => r.modaliteit === 'auto').sort((a, b) => a.volgorde - b.volgorde);
+  const eerste = auto.find((r) => r.maatregel !== 'A0');
+  const vorige = auto.filter((r) => !eerste || r.volgorde < eerste.volgorde).pop();
+  const volgorde = eerste ? (eerste.volgorde + (vorige?.volgorde ?? eerste.volgorde - 10)) / 2 : (vorige?.volgorde ?? 0) + 10;
+  return [...regels, eenrichtingRegel(volgorde)];
+}
+
 /** Eerste vulling van de beslistabel uit de regels en drempels die al in de app zitten. */
 export function standaardBeslistabel(): Beslisregel[] {
   const B = CROW96B.breedtes, W = CROW96B.wisselstrook;
@@ -75,6 +98,7 @@ export function standaardBeslistabel(): Beslisregel[] {
     // ---------- Autoverkeer: minste hinder eerst ----------
     regel('auto', 'A0', [v('binnenKom', '=', true), v('afstandTotRijbaan', '>=', vrBinnen)], vr, `Sleuf en veiligheidsruimte (${vrBinnen} m binnen de kom) liggen buiten de rijbaan.`),
     regel('auto', 'A0', [v('binnenKom', '=', false), v('afstandTotRijbaan', '>=', vrBuiten)], vr, `Sleuf en veiligheidsruimte (${vrBuiten} m buiten de kom) liggen buiten de rijbaan.`),
+    eenrichtingRegel(25),
     regel('auto', 'A1', [v('busOfVracht', '=', false), v('restRijbaan', '>=', B.rijbaanMinTweerichting.waarde)], vanWaarden(B.rijbaanMinTweerichting), 'Versmalling; tweerichtingsverkeer blijft mogelijk.'),
     regel('auto', 'A1', [v('busOfVracht', '=', true), v('restRijbaan', '>=', B.rijbaanMinTweerichtingBus.waarde)], vanWaarden(B.rijbaanMinTweerichtingBus), 'Versmalling bij bus of veel vracht; tweerichtingsverkeer blijft mogelijk.'),
     regel('auto', 'A2', [v('restRijbaan', '>=', B.rijbaanMinEenStrook.waarde), v('werkvakLengte', '<=', W.voorrangMaxLengte.waarde), v('pae', '<=', W.voorrangMaxIntensiteit.waarde), v('snelheid', '<=', W.voorrangMaxSnelheid.waarde)],

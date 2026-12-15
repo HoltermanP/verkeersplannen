@@ -8,7 +8,7 @@ export function Over() {
       <h2>Werkstroom</h2>
       <ol>
         <li>Intake: zelf invullen of de klant via een link laten invullen.</li>
-        <li>Locatie en omgeving: werkvak tekenen, automatische scan (PDOK Locatieserver, NWB, BGT, BAG, OpenStreetMap).</li>
+        <li>Locatie en omgeving: werkvak tekenen, automatische scan (PDOK Locatieserver, NWB, BGT, BAG, Wegkenmerkendatabase, OpenStreetMap, NDW).</li>
         <li>Ruimte en maatregel: resterende breedte per doorsnede en maatregelkeuze voor auto, fiets en voetganger.</li>
         <li>Planning: aanvraagtermijn, werkbare uren, decemberstop, feestdagen, schoolvakanties, evenementen.</li>
         <li>Tekening en controle: automatische plaatsing van borden en afzetting, slepen en aanvullen, live regelcontrole.</li>
@@ -20,8 +20,9 @@ export function Over() {
         <li>{SNELHEIDSPARAMETERS_NOTITIE}</li>
         <li>Rekenwaarden staan in de CROW 96b-regelset hieronder. Een deel komt uit openbare gemeentelijke handboeken die naar 96b verwijzen (strengste waarde gekozen); de rest is plaatshouder. Niets is nog aan 96b zelf getoetst. Alle openbare bronnen zijn op 12-12-2026 opnieuw geopend en per getal nagerekend.</li>
         <li>Drempels voor wisselstroken: voorrangsregeling tot {WISSELSTROOK.voorrangMaxLengte} m, {WISSELSTROOK.voorrangMaxIntensiteit} pae/u en {WISSELSTROOK.voorrangMaxSnelheid} km/u; verkeerslichten tot {WISSELSTROOK.verkeerslichtenMaxLengte} m en {WISSELSTROOK.verkeerslichtenMaxIntensiteitTot30m} pae/u (tot 30 m) of {WISSELSTROOK.verkeerslichtenMaxIntensiteitTot80m} pae/u (tot 80 m). Intensiteiten in pae/u, beide richtingen samen; vracht telt dubbel. Uit openbare bronnen, nog te toetsen aan 96b.</li>
-        <li>Intensiteiten zijn kentallen per wegcategorie zolang er geen telling is.</li>
-        <li>Maximumsnelheid komt uit OpenStreetMap; de NDW Wegkenmerkendatabase is nog niet gekoppeld.</li>
+        <li>Intensiteiten zijn kentallen per wegcategorie zolang er geen telling is. Bij een tracéplan voer je de telling per wegvak in.</li>
+        <li>Maximumsnelheid, bebouwde kom en wegcategorie komen uit de Wegkenmerkendatabase (Rijkswaterstaat/NDW). Is die niet bereikbaar of niet gevuld, dan komt de snelheid uit OpenStreetMap en de kom uit een adressentelling (BAG).</li>
+        <li>Rijstroken en fiets- en suggestiestroken in de Wegkenmerkendatabase zijn niet overal gevuld: geen strook in de bron is geen bewijs dat er geen ligt.</li>
         <li>Bebouwde kom en winkelgebied worden geschat uit het aantal adressen en winkels (BAG) en moeten worden bevestigd.</li>
         <li>Omleidingsroutes voor autoverkeer bepaalt de app zelf over het wegennet van OpenStreetMap, met een aparte route voor vrachtverkeer waar dat nodig is. De intensiteiten op de omleidingsroute zijn kentallen per wegtype, geen tellingen; afslagverboden en andere werken op de route zijn niet meegenomen. Een fietsomleiding teken je met de hand.</li>
         <li>Indienen in Melvin gebeurt handmatig met de aanvraaggegevens en PDF; een directe koppeling vraagt afstemming met NDW.</li>

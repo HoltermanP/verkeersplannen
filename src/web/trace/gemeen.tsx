@@ -20,11 +20,11 @@ export const kleurVan = (w: Wegvak, kleuren: Map<string, string>) => (moetHandma
 
 export const KNELPUNT_KLEUR: Record<KnelpuntSoort, string> = {
   rotonde: '#9334e6', kruispunt: '#5f6368', 'wegkruising open': '#c01c28', perskuip: '#e37400', ontvangstkuip: '#e37400',
-  inrit: '#9aa0a6', bushalte: '#1a73e8', school: '#188038', zorginstelling: '#00838f', afsluiting: '#000000',
+  inrit: '#9aa0a6', bushalte: '#1a73e8', school: '#188038', zorginstelling: '#00838f', hulpdienst: '#d93025', spoorkruising: '#3c4043', waterkruising: '#0b57d0', kunstwerk: '#795548', afsluiting: '#000000',
 };
 export const KNELPUNT_NAAM: Record<KnelpuntSoort, string> = {
   rotonde: 'Rotonde', kruispunt: 'Kruispunt', 'wegkruising open': 'Wegkruising, open ontgraving', perskuip: 'Perskuip (boring)', ontvangstkuip: 'Ontvangstkuip (boring)',
-  inrit: 'Inrit', bushalte: 'Bushalte', school: 'School', zorginstelling: 'Zorginstelling', afsluiting: 'Weg dicht (omleiding)',
+  inrit: 'Inrit', bushalte: 'Bushalte', school: 'School', zorginstelling: 'Zorginstelling', hulpdienst: 'Hulpdienstpost', spoorkruising: 'Spoor of overweg', waterkruising: 'Waterkruising', kunstwerk: 'Kunstwerk', afsluiting: 'Weg dicht (omleiding)',
 };
 
 export const station = (m: number) => `${Math.floor(m / 1000)}+${String(Math.round(m % 1000)).padStart(3, '0')}`;

@@ -1,10 +1,11 @@
 // Ophalen van brondata voor een tracé: NWB en BGT bij PDOK, snelheden, komgrenzen en wegcategorie uit de
-// Wegkenmerkendatabase (WFS van Rijkswaterstaat), bushaltes, scholen en zorg uit OpenStreetMap.
+// Wegkenmerkendatabase (WFS van Rijkswaterstaat), bushaltes, scholen, zorg en hulpdienstposten uit OpenStreetMap.
+// Daarnaast rijstroken en fietsstroken uit de Wegkenmerkendatabase en spoor, water en kunstwerken uit de BGT.
 // Valt een bron uit, dan wordt dat per stuk tracé vastgelegd (uitval); de verwerking zet die wegvakken op
 // "handmatig beoordelen". Er wordt niets geschat.
 import { bgtFunctieNaarStrook } from '../src/core/dwarsprofiel';
 import { Lijn, naarRD, naarWGS, type XY } from '../src/core/geo';
-import { BRON_NAAM, legeBrondata, type BgtVlak, type Brondata, type Bronsleutel, type NwbWegvak, type Poi, type WkdKenmerk } from '../src/core/trace/brondata';
+import { BRON_NAAM, legeBrondata, type BgtVlak, type Brondata, type Bronsleutel, type NwbWegvak, type Obstakel, type Poi, type WkdKenmerk } from '../src/core/trace/brondata';
 import { bboxVan, deelLijn, type Bbox } from '../src/core/trace/ruimtelijk';
 import type { Wegbeheerdersoort } from '../src/core/types';
 
@@ -14,7 +15,7 @@ const PDOK_BGT = process.env.VP_BRON_BGT ?? 'https://api.pdok.nl/lv/bgt/ogc/v1/c
 const RWS = process.env.VP_BRON_RWS ?? 'https://geo.rijkswaterstaat.nl/services/ogc/gdr';
 const CRS_RD = 'http://www.opengis.net/def/crs/EPSG/0/28992';
 const STUK = 400; // m tracé per bevraging
-const MARGE = { nwb: 80, bgt: 30, wkd: 80 };
+const MARGE = { nwb: 80, bgt: 30, wkd: 80, obstakels: 30 };
 
 interface Feature { properties: Record<string, string | number | null>; geometry: { type: string; coordinates: unknown } | null }
 
@@ -87,6 +88,7 @@ function nwbUitFeature(f: Feature): NwbWegvak[] {
   return l.length < 2 ? [] : [{
     id: Number(p.wvk_id), lijn: l, straat: tekst(p.stt_naam), gemeente: tekst(p.gme_naam), beheerderSoort: (tekst(p.wegbehsrt) || 'onbekend') as Wegbeheerdersoort,
     beheerderNaam: tekst(p.wegbehnaam), bst: tekst(p.bst_code), frc: tekst(p.frc), jteBegin: Number(p.jte_id_beg), jteEind: Number(p.jte_id_end),
+    rijrichting: tekst(p.rijrichtng).toUpperCase(), gemeentecode: p.gme_id === null || p.gme_id === undefined ? '' : String(p.gme_id).padStart(4, '0'),
   }];
 }
 /** Alle NWB-wegvakken binnen een rechthoek (RD), bijvoorbeeld om een route langs de weg te zoeken. */
@@ -95,6 +97,19 @@ export async function haalNwb(b: Bbox): Promise<NwbWegvak[]> {
   for (const f of await ogc(PDOK_NWB, 'wegvakken', b)) for (const w of nwbUitFeature(f)) uit.set(w.id, w);
   return [...uit.values()];
 }
+
+const str = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
+/** Leest één kenmerk uit een laag van de Wegkenmerkendatabase, met de geometrie waarop het geldt. */
+export const wkd = <T,>(veld: string, lees: (v: string) => T | null) => (f: Feature): WkdKenmerk<T>[] => {
+  const w = lees(str(f.properties[veld]));
+  return w === null ? [] : lijnen(f.geometry).map((l) => ({ wvk: Number(f.properties.wvk_id), lijn: l, waarde: w }));
+};
+const wkdSleutel = (k: WkdKenmerk<unknown>) => `${k.wvk}|${k.lijn[0]}|${k.lijn[k.lijn.length - 1]}|${k.waarde}`;
+export const WKD_LAAG = {
+  snelheid: { dienst: 'maximum_snelheden_wegen', laag: 'maximum_snelheden_per_wegvak', lees: wkd('maxshd', (v) => { const x = parseInt(v, 10); return isNaN(x) || x <= 0 ? null : x; }) },
+  kom: { dienst: 'wkd_wegkenmerkendatabase', laag: 'komgrenzen', lees: wkd('kom_plaats', (v) => v || 'kom') },
+  wegcategorie: { dienst: 'wkd_wegkenmerkendatabase', laag: 'wegcategorisering', lees: wkd('weg_cat', (v) => v || null) },
+};
 
 /** Voert een Overpass-query uit en geeft de elementen terug (in de server: de bestaande proxy /api/osm). */
 export type OsmVraag = (query: string) => Promise<{ type?: string; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] }[]>;
@@ -127,14 +142,11 @@ export async function haalBrondata(traceRD: XY[], osm: OsmVraag, voortgang: (tek
     return [...gezien.values()];
   }
 
-  const str = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
-  const wkd = <T,>(veld: string, lees: (v: string) => T | null) => (f: Feature): WkdKenmerk<T>[] => {
-    const w = lees(str(f.properties[veld]));
-    return w === null ? [] : lijnen(f.geometry).map((l) => ({ wvk: Number(f.properties.wvk_id), lijn: l, waarde: w }));
-  };
-  const wkdSleutel = (k: WkdKenmerk<unknown>) => `${k.wvk}|${k.lijn[0]}|${k.lijn[k.lijn.length - 1]}|${k.waarde}`;
 
-  [data.nwb, data.bgt, data.snelheden, data.kommen, data.wegcategorie, data.pois] = await Promise.all([
+  const actueel = (p: Feature['properties']) => !p.eind_registratie && (p.status ?? 'bestaand') === 'bestaand';
+  const obstakelSleutel = (o: Obstakel) => { const pts = o.lijn ?? o.ringen![0]; return `${o.soort}|${pts[0]}|${pts.length}|${pts[Math.floor(pts.length / 2)]}`; };
+
+  [data.nwb, data.bgt, data.snelheden, data.kommen, data.wegcategorie, data.pois, data.rijstroken, data.fietsstroken, data.obstakels] = await Promise.all([
     perStuk<NwbWegvak>('nwb', MARGE.nwb, (b) => ogc(PDOK_NWB, 'wegvakken', b), nwbUitFeature, (w) => String(w.id)),
     perStuk<BgtVlak>('bgt', MARGE.bgt, async (b) => {
       const [wd, owd] = await Promise.all([ogc(PDOK_BGT, 'wegdeel', b), ogc(PDOK_BGT, 'ondersteunendwegdeel', b)]);
@@ -145,10 +157,27 @@ export async function haalBrondata(traceRD: XY[], osm: OsmVraag, voortgang: (tek
       const strook = bgtFunctieNaarStrook(str(p.functie), p._c as 'wegdeel' | 'ondersteunendwegdeel');
       return vlakken(f.geometry).map((ringen) => ({ strook, functie: str(p.functie), ringen }));
     }, (v) => `${v.functie}|${v.ringen[0][0]}|${v.ringen[0].length}|${v.ringen[0][Math.floor(v.ringen[0].length / 2)]}`),
-    perStuk<WkdKenmerk<number>>('snelheid', MARGE.wkd, (b) => wfs('maximum_snelheden_wegen', 'maximum_snelheden_per_wegvak', b), wkd('maxshd', (v) => { const x = parseInt(v, 10); return isNaN(x) || x <= 0 ? null : x; }), wkdSleutel),
-    perStuk<WkdKenmerk<string>>('kom', MARGE.wkd, (b) => wfs('wkd_wegkenmerkendatabase', 'komgrenzen', b), wkd('kom_plaats', (v) => v || 'kom'), wkdSleutel),
-    perStuk<WkdKenmerk<string>>('wegcategorie', MARGE.wkd, (b) => wfs('wkd_wegkenmerkendatabase', 'wegcategorisering', b), wkd('weg_cat', (v) => v || null), wkdSleutel),
+    perStuk<WkdKenmerk<number>>('snelheid', MARGE.wkd, (b) => wfs(WKD_LAAG.snelheid.dienst, WKD_LAAG.snelheid.laag, b), WKD_LAAG.snelheid.lees, wkdSleutel),
+    perStuk<WkdKenmerk<string>>('kom', MARGE.wkd, (b) => wfs(WKD_LAAG.kom.dienst, WKD_LAAG.kom.laag, b), WKD_LAAG.kom.lees, wkdSleutel),
+    perStuk<WkdKenmerk<string>>('wegcategorie', MARGE.wkd, (b) => wfs(WKD_LAAG.wegcategorie.dienst, WKD_LAAG.wegcategorie.laag, b), WKD_LAAG.wegcategorie.lees, wkdSleutel),
     haalPois(traceRD, L, osm, data, voortgang),
+    perStuk<WkdKenmerk<number>>('rijstroken', MARGE.wkd, (b) => wfs('wkd_wegkenmerkendatabase', 'rijstroken', b), wkd('rijstrkn', (v) => { const x = parseInt(v, 10); return isNaN(x) || x <= 0 ? null : x; }), wkdSleutel),
+    perStuk<WkdKenmerk<boolean>>('fietsstrook', MARGE.wkd, (b) => wfs('wkd_wegkenmerkendatabase', 'fiets_suggestie_stroken', b), (f) => {
+      const aan = (v: unknown) => { const t = str(v).toLowerCase(); return t !== '' && t !== '0' && t !== 'n' && t !== 'nee'; };
+      return aan(f.properties.fts_sug_h) || aan(f.properties.fts_sug_t) ? lijnen(f.geometry).map((l) => ({ wvk: Number(f.properties.wvk_id), lijn: l, waarde: true })) : [];
+    }, wkdSleutel),
+    perStuk<Obstakel>('obstakels', MARGE.obstakels, async (b) => {
+      const soorten = [['spoor', 'spoor'], ['waterdeel', 'water'], ['overbruggingsdeel', 'brug'], ['tunneldeel', 'tunnel']] as const;
+      const per = await Promise.all(soorten.map(([c]) => ogc(PDOK_BGT, c, b)));
+      return per.flatMap((fs, i) => fs.map((f) => ({ ...f, properties: { ...f.properties, _s: soorten[i][1] } })));
+    }, (f) => {
+      const p = f.properties, soort = p._s as Obstakel['soort'];
+      if (!actueel(p)) return [];
+      const type = str(soort === 'spoor' ? p.functie : soort === 'water' ? p.type : soort === 'brug' ? p.hoort_bij_typeoverbrugging : 'tunnel');
+      // droge greppels zijn geen water dat de sleuf tegenhoudt
+      if (soort === 'water' && /greppel|droge sloot/i.test(type)) return [];
+      return soort === 'spoor' ? lijnen(f.geometry).map((lijn) => ({ soort, type, lijn })) : vlakken(f.geometry).map((ringen) => ({ soort, type, ringen }));
+    }, obstakelSleutel),
   ]);
   return data;
 }
@@ -158,7 +187,7 @@ async function haalPois(traceRD: XY[], L: number, osm: OsmVraag, data: Brondata,
   const b = bboxVan(traceRD);
   const [w, z] = naarWGS([b[0] - 350, b[1] - 350]), [o, nrd] = naarWGS([b[2] + 350, b[3] + 350]);
   const vak = `${z.toFixed(5)},${w.toFixed(5)},${nrd.toFixed(5)},${o.toFixed(5)}`;
-  const query = `[out:json][timeout:40];(node["highway"="bus_stop"](${vak});nwr["amenity"~"^(school|kindergarten|childcare|college)$"](${vak});nwr["amenity"~"^(hospital|clinic|nursing_home)$"](${vak});nwr["social_facility"="nursing_home"](${vak}););out tags center;rel["route"~"^(bus|trolleybus)$"](${vak});way(r)["highway"](${vak});out geom;`;
+  const query = `[out:json][timeout:40];(node["highway"="bus_stop"](${vak});nwr["amenity"~"^(school|kindergarten|childcare|college)$"](${vak});nwr["amenity"~"^(hospital|clinic|nursing_home|fire_station|ambulance_station)$"](${vak});nwr["social_facility"="nursing_home"](${vak}););out tags center;rel["route"~"^(bus|trolleybus)$"](${vak});way(r)["highway"](${vak});out geom;`;
   try {
     const elementen = await osm(query);
     const pois: Poi[] = [];
@@ -166,11 +195,11 @@ async function haalPois(traceRD: XY[], L: number, osm: OsmVraag, data: Brondata,
       if (e.type === 'way' && e.geometry && e.tags?.highway) { data.busroutes.push(e.geometry.map((g) => naarRD([g.lon, g.lat]).map((x) => Math.round(x * 10) / 10) as XY)); continue; }
       const lon = e.lon ?? e.center?.lon, lat = e.lat ?? e.center?.lat, t = e.tags ?? {};
       if (lon === undefined || lat === undefined) continue;
-      const soort = t.highway === 'bus_stop' ? 'bushalte' as const : /school|kindergarten|childcare|college/.test(t.amenity ?? '') ? 'school' as const : 'zorginstelling' as const;
-      const naam = t.name ?? { bushalte: 'Bushalte', school: t.amenity === 'school' ? 'School' : 'Kinderopvang/onderwijs', zorginstelling: 'Zorginstelling' }[soort];
+      const soort = t.highway === 'bus_stop' ? 'bushalte' as const : /school|kindergarten|childcare|college/.test(t.amenity ?? '') ? 'school' as const : /fire_station|ambulance_station/.test(t.amenity ?? '') ? 'hulpdienst' as const : 'zorginstelling' as const;
+      const naam = t.name ?? { bushalte: 'Bushalte', school: t.amenity === 'school' ? 'School' : 'Kinderopvang/onderwijs', zorginstelling: 'Zorginstelling', hulpdienst: t.amenity === 'fire_station' ? 'Brandweerkazerne' : 'Ambulancepost' }[soort];
       pois.push({ soort, naam, positie: naarRD([lon, lat]).map((x) => Math.round(x * 10) / 10) as XY, bron: 'OpenStreetMap' });
     }
-    voortgang(`${BRON_NAAM.osm}: ${pois.length} haltes, scholen en zorginstellingen, ${data.busroutes.length} wegen met een buslijn`);
+    voortgang(`${BRON_NAAM.osm}: ${pois.length} haltes, scholen, zorginstellingen en hulpdienstposten, ${data.busroutes.length} wegen met een buslijn`);
     return pois;
   } catch (e) {
     data.uitval.push({ bron: 'osm', van: 0, tot: L, tekst: (e as Error).message });

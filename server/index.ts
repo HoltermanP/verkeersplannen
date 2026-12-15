@@ -11,6 +11,7 @@ import { isExtern, isPubliek } from './toegang';
 import { klantPubliek, linkVerlopen, schoneIntake, schoonWerkvak } from './intake';
 import { BACKUP_MAP, backups, laatsteBackup, maakBackup, planBackups, zetBackupTerug } from './backup';
 import { ndwIndex, zoekWerken } from './ndw';
+import { wegkenmerkenLangs } from './wegkenmerken';
 
 const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
 const klanten = tabel<Klant>('klanten');
@@ -281,6 +282,17 @@ app.post<{ Body: { lijnen: LngLat[][]; straal?: number } }>('/api/werken', async
     return { stand: idx.stand || idx.opgehaald, werken: zoekWerken(idx.situaties, lijnen, straal, new Date().toISOString().slice(0, 10)) };
   } catch (e) {
     return rep.code(502).send({ fout: `De planningsfeed van NDW is niet bereikbaar: ${(e as Error).message}. Voer bekende werken van anderen handmatig in.` });
+  }
+});
+
+// ---------- Wegkenmerken bij een werkvak (NWB en Wegkenmerkendatabase) ----------
+app.post<{ Body: { lijn: LngLat[] } }>('/api/wegkenmerken', async (req, rep) => {
+  const lijn = Array.isArray(req.body?.lijn) ? req.body.lijn.filter((p) => Array.isArray(p) && p.length >= 2 && p[0] > 3 && p[0] < 7.5 && p[1] > 50.5 && p[1] < 53.8).slice(0, 2000) : [];
+  if (!lijn.length) return rep.code(400).send({ fout: 'Geen werkvak opgegeven' });
+  try {
+    return await wegkenmerkenLangs(lijn);
+  } catch (e) {
+    return rep.code(502).send({ fout: `Het NWB is niet bereikbaar: ${(e as Error).message}. Vul snelheid en bebouwde kom handmatig in.` });
   }
 });
 

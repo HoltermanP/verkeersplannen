@@ -88,10 +88,29 @@ export interface Bronmelding {
   tekst: string;
 }
 
+/** Werk of evenement van een andere partij langs het tracé (planningsfeed van NDW), met het stuk tracé waar het aan raakt. */
+export interface WerkLangsTrace {
+  id: string;
+  soort: 'werk' | 'evenement';
+  omschrijving: string;
+  bron: string;
+  van: string; // ISO-datum
+  tot: string;
+  afsluiting: boolean;
+  /** Kleinste afstand tot het tracé (m). */
+  afstand: number;
+  stationVan: number;
+  stationTot: number;
+}
+
 export interface Verwerking {
   op: string;
   lengte: number; // m
   meldingen: Bronmelding[];
+  /** Werk en evenementen van anderen binnen 100 m van het tracé die tijdens of na de start van het werk lopen. Ontbreekt als NDW niet is geraadpleegd. */
+  anderWerk?: WerkLangsTrace[];
+  /** Stand van de NDW-feed waaruit anderWerk komt. */
+  anderWerkStand?: string;
 }
 
 /** Een kenmerk van een wegvak met de bron waar het vandaan komt. Ontbreekt de bron, dan is waarde null. */
@@ -129,6 +148,30 @@ export interface WegvakKenmerken {
   busroute: Kenmerk<boolean>;
   intensiteit: Kenmerk<number>; // mvt/u
   vrachtAandeel: Kenmerk<number>;
+  // De kenmerken hieronder ontbreken bij wegvakken die vóór brondataversie 2 zijn verwerkt.
+  /** Eenrichtingsverkeer voor autoverkeer (rijrichting uit het NWB). */
+  eenrichting?: Kenmerk<boolean>;
+  /** Aantal rijstroken (Wegkenmerkendatabase; niet overal gevuld). */
+  rijstroken?: Kenmerk<number>;
+  /** Fiets- of suggestiestrook op de rijbaan (Wegkenmerkendatabase). */
+  fietsstrook?: Kenmerk<boolean>;
+  /** Breedte van de parkeerstrook aan de werkzijde van de rijbaan (m); 0 = geen parkeerstrook. */
+  parkeerBreedte?: Kenmerk<number>;
+  /** Gemeentecode (NWB), voor de regels van de gemeente. */
+  gemeentecode?: Kenmerk<string>;
+}
+
+/** Handmatig ingevoerde telling voor een wegvak; vervangt het kental van de app. */
+export interface Telling {
+  /** Motorvoertuigen per uur in het maatgevende uur, beide richtingen samen. */
+  intensiteit: number;
+  /** Aandeel vrachtverkeer (0-1); null = kental van de app houden. */
+  vrachtAandeel: number | null;
+  /** Herkomst: telling, verkeersmodel, opgave wegbeheerder. */
+  bron: string;
+  door: string;
+  naam: string;
+  op: string;
 }
 
 export interface Maatregeltype {
@@ -174,6 +217,7 @@ export interface Wegvak {
   kenmerken: WegvakKenmerken;
   classificatie: Classificatie;
   override?: Override;
+  telling?: Telling;
   /** Groep van aangrenzende wegvakken met hetzelfde type en dezelfde beheerder. */
   groep: string;
 }
@@ -192,6 +236,10 @@ export type KnelpuntSoort =
   | 'bushalte'
   | 'school'
   | 'zorginstelling'
+  | 'hulpdienst'
+  | 'spoorkruising'
+  | 'waterkruising'
+  | 'kunstwerk'
   | 'afsluiting';
 
 export interface Knelpunt {
@@ -257,7 +305,7 @@ export interface TraceFase {
 export type Invoerveld =
   | 'wegtype' | 'snelheid' | 'binnenKom' | 'afstandTotRijbaan' | 'restRijbaan' | 'werkvakLengte' | 'pae' | 'intensiteit'
   | 'busOfVracht' | 'afsluitingToegestaan' | 'fietsGeraakt' | 'fietsvoorziening' | 'fietsRest' | 'ruimteTijdelijkFiets'
-  | 'voetGeraakt' | 'voetRest' | 'ruimteTijdelijkVoet' | 'autoMaatregel';
+  | 'voetGeraakt' | 'voetRest' | 'ruimteTijdelijkVoet' | 'autoMaatregel' | 'eenrichting';
 
 export type Operator = '=' | '!=' | '<' | '<=' | '>' | '>=';
 

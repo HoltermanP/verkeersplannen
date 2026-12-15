@@ -6,9 +6,9 @@
 import { Wegennet } from '../aanloop';
 import { Lijn, naarWGS, type XY } from '../geo';
 import type { LngLat } from '../types';
-import { BRON_NAAM, valtUit, type Brondata, type NwbWegvak } from './brondata';
+import { BRON_NAAM, valtUit, type Brondata, type NwbWegvak, type Obstakel } from './brondata';
 import { classificeer } from './classificatie';
-import { deelLijn, dichtstOpLijn, hoekTussen, snijpunten } from './ruimtelijk';
+import { bboxVan, deelLijn, dichtstOpLijn, hoekTussen, puntInVlak, Raster, snijpunten } from './ruimtelijk';
 import { Bronindex, isAutoweg, isRotonde, meetDoorsnede } from './segmentatie';
 import { geldendType, kuipMaten, type Beslisregel, type Kenmerk, type Knelpunt, type KnelpuntSoort, type KruisingMethode, type TraceInvoer, type Wegvak, type WegvakKenmerken } from './types';
 
@@ -18,6 +18,12 @@ export const NABIJ_KRUISPUNT = 25;
 export const MARGE_TEKENING = 15;
 /** Afstand (m) van de rand van de pers- en ontvangstkuip tot de kant van de gekruiste rijbaan. */
 export const KUIP_AFSTAND = 3;
+/** Afstand (m) waarbinnen een brandweerkazerne of ambulancepost een knelpunt is. */
+export const AFSTAND_HULPDIENST = 300;
+/** Kortste stuk water (m langs het tracé) dat als waterkruising telt; smallere sloten en duikers blijven buiten beeld. */
+export const MIN_WATER = 5;
+/** Kortste stuk brug of tunnel (m langs het tracé) dat als kunstwerk telt. */
+export const MIN_KUNSTWERK = 3;
 
 type Ruw = Pick<Knelpunt, 'sleutel' | 'soort' | 'naam' | 'station' | 'van' | 'tot' | 'toelichting' | 'bron'> & { punt?: XY; kruising?: string; methode?: KruisingMethode; maatregel?: Knelpunt['maatregel']; kuip?: { lengte: number; breedte: number } };
 
@@ -151,17 +157,80 @@ export function detecteerKnelpunten(
   const gezien = new Map<string, Ruw & { afstand: number }>();
   for (const p of data.pois) {
     const d = dichtstOpLijn(p.positie, lijn.pts);
-    const grens = p.soort === 'bushalte' ? invoer.afstandBushalte : invoer.afstandSchoolZorg;
+    const grens = p.soort === 'bushalte' ? invoer.afstandBushalte : p.soort === 'hulpdienst' ? AFSTAND_HULPDIENST : invoer.afstandSchoolZorg;
     if (d.afstand > grens) continue;
     const k = `${p.soort}:${p.naam}:${Math.round(d.station / (p.soort === 'bushalte' ? 30 : 150))}`;
     const oud = gezien.get(k);
     if (oud && oud.afstand <= d.afstand) continue;
-    const tekst = p.soort === 'bushalte'
+    const tekst = p.soort === 'hulpdienst'
+      ? `${p.naam} op ${m(d.afstand)} m van de sleuf (grens ${AFSTAND_HULPDIENST} m): de weg is waarschijnlijk uitrukroute. Vrije doorgang voor hulpdiensten borgen en het plan vooraf melden bij de veiligheidsregio.`
+      : p.soort === 'bushalte'
       ? `Bushalte op ${m(d.afstand)} m van de sleuf (grens ${invoer.afstandBushalte} m). Tijdelijke halte of opheffing afstemmen met de vervoerder.`
       : `${p.soort === 'school' ? 'School of kinderopvang' : 'Zorginstelling'} op ${m(d.afstand)} m van de sleuf (grens ${invoer.afstandSchoolZorg} m). ${p.soort === 'school' ? 'Looproutes en breng- en haaltijden meenemen.' : 'Bereikbaarheid voor ambulance en minder mobiele voetgangers borgen.'}`;
-    gezien.set(k, { sleutel: `${p.soort}:${p.naam}:${Math.round(p.positie[0])}:${Math.round(p.positie[1])}`, soort: p.soort, naam: p.soort === 'bushalte' ? `Bushalte ${p.naam === 'Bushalte' ? '' : p.naam}`.trim() : p.naam, station: d.station, van: d.station - 10, tot: d.station + 10, punt: p.positie, bron: p.bron, toelichting: tekst, afstand: d.afstand });
+    gezien.set(k, { sleutel: `${p.soort}:${p.naam}:${Math.round(p.positie[0])}:${Math.round(p.positie[1])}`, soort: p.soort === 'hulpdienst' ? 'hulpdienst' : p.soort, naam: p.soort === 'bushalte' ? `Bushalte ${p.naam === 'Bushalte' ? '' : p.naam}`.trim() : p.naam, station: d.station, van: d.station - 10, tot: d.station + 10, punt: p.positie, bron: p.bron, toelichting: tekst, afstand: d.afstand });
   }
   ruw.push(...gezien.values());
+
+  // ---------- Spoor, water en kunstwerken (BGT) ----------
+  const obstakels = data.obstakels ?? [];
+  const zonderObstakels = (s: number) => Boolean(valtUit(data, 'obstakels', s));
+  const kruisingenSpoor = obstakels.filter((o) => o.soort === 'spoor' && o.lijn).flatMap((o) => snijpunten(lijn.pts, o.lijn!).map((x) => ({ s: x.stationA, type: o.type })))
+    .filter((x) => !zonderObstakels(x.s)).sort((a, b) => a.s - b.s);
+  const spoorBereik: [number, number][] = [];
+  for (const x of kruisingenSpoor) {
+    const l = spoorBereik[spoorBereik.length - 1];
+    if (l && x.s - l[1] <= 30) l[1] = x.s; else spoorBereik.push([x.s, x.s]);
+  }
+  for (const [a, b] of spoorBereik) {
+    const type = kruisingenSpoor.find((x) => x.s >= a && x.s <= b)?.type || 'trein';
+    ruw.push({ sleutel: `spoor:${Math.round((a + b) / 40) * 20}`, soort: 'spoorkruising', naam: `Spoorkruising (${type})`, station: (a + b) / 2, van: a - 5, tot: b + 5, bron: BRON_NAAM.obstakels,
+      toelichting: `Het tracé kruist het spoor (${type}). De kruising vraagt toestemming van de spoorbeheerder en is in de regel een boring of persing. Ligt hier een overweg, dan mag wachtend verkeer voor de afzetting, een wisselstrook of verkeerslichten niet op de overweg komen te staan.` });
+  }
+  // overweg in de weg waar het tracé langs loopt, zonder dat het tracé het spoor kruist
+  let laatsteOverweg = -Infinity;
+  for (const v of data.bgt.filter((x) => x.functie.toLowerCase() === 'overweg')) {
+    const d = v.ringen[0].map((p) => dichtstOpLijn(p, lijn.pts)).reduce((x, y) => (x.afstand <= y.afstand ? x : y));
+    if (d.afstand > 30 || spoorBereik.some(([a, b]) => d.station >= a - 50 && d.station <= b + 50) || Math.abs(d.station - laatsteOverweg) <= 50) continue;
+    laatsteOverweg = d.station;
+    ruw.push({ sleutel: `overweg:${Math.round(d.station / 20) * 20}`, soort: 'spoorkruising', naam: 'Overweg', station: d.station, van: d.station - 10, tot: d.station + 10, bron: BRON_NAAM.bgt,
+      toelichting: `Overweg op ${m(d.afstand)} m van de sleuf${obstakels.some((o) => o.soort === 'spoor' && o.lijn && o.lijn.some((p) => Math.hypot(p[0] - d.punt[0], p[1] - d.punt[1]) <= 60)) ? '' : ' volgens de BGT; binnen 30 m van het tracé ligt geen spoor in de BGT, dus controleer of de overweg nog in gebruik is'}. Een wachtrij voor de afzetting, een wisselstrook of verkeerslichten mag niet tot op de overweg reiken: afstand tot de overweg en de opstelruimte uitwerken en afstemmen met de spoorbeheerder.` });
+  }
+  // water, bruggen en tunnels: stukken van het tracé die binnen het vlak liggen
+  const vlakIndex = new Raster<Obstakel>(25);
+  for (const o of obstakels) if (o.ringen) vlakIndex.voegToe(o, bboxVan(o.ringen[0]));
+  const stukken = (soort: Obstakel['soort'], minimum: number) => {
+    const uit: { van: number; tot: number; type: string }[] = [];
+    for (let i = 0; i <= n; i++) {
+      const p = lijn.punt(st(i));
+      const o = zonderObstakels(st(i)) ? undefined : vlakIndex.rond(p).find((x) => x.soort === soort && puntInVlak(p, x.ringen!));
+      if (!o) continue;
+      const l = uit[uit.length - 1];
+      if (l && st(i) - l.tot <= 2) l.tot = st(i); else uit.push({ van: st(i), tot: st(i), type: o.type });
+    }
+    // delen die kort na elkaar komen (brug met gescheiden dekken, sloot met een dam) horen bij elkaar
+    const samen: typeof uit = [];
+    for (const x of uit.filter((y) => y.tot - y.van >= minimum)) {
+      const l = samen[samen.length - 1];
+      if (l && x.van - l.tot <= 15) l.tot = x.tot; else samen.push(x);
+    }
+    return samen;
+  };
+  const bruggen = stukken('brug', MIN_KUNSTWERK), tunnels = stukken('tunnel', MIN_KUNSTWERK);
+  for (const b of bruggen) {
+    const type = b.type && b.type !== 'niet-bgt' ? b.type : 'brug of viaduct';
+    ruw.push({ sleutel: `brug:${Math.round((b.van + b.tot) / 20) * 10}`, soort: 'kunstwerk', naam: `Kunstwerk (${type})`, station: (b.van + b.tot) / 2, van: b.van, tot: b.tot, bron: BRON_NAAM.obstakels,
+      toelichting: `Het tracé loopt over ${m(b.tot - b.van)} m over een kunstwerk (${type}). Op het dek is geen berm om in te graven en geen uitwijkruimte naast de rijbaan: ligging van de kabel of leiding en de afzetting op het kunstwerk uitwerken met de beheerder.` });
+  }
+  for (const t of tunnels) {
+    ruw.push({ sleutel: `tunnel:${Math.round((t.van + t.tot) / 20) * 10}`, soort: 'kunstwerk', naam: 'Kunstwerk (tunnel of onderdoorgang)', station: (t.van + t.tot) / 2, van: t.van, tot: t.tot, bron: BRON_NAAM.obstakels,
+      toelichting: `Het tracé ligt over ${m(t.tot - t.van)} m op of in een tunnel of onderdoorgang. Ligging van de sleuf en de afzetting ter plaatse uitwerken met de beheerder van het kunstwerk.` });
+  }
+  for (const w of stukken('water', MIN_WATER)) {
+    // water onder een brug hoort bij het kunstwerk
+    if (bruggen.some((b) => w.van >= b.van - 5 && w.tot <= b.tot + 5)) continue;
+    ruw.push({ sleutel: `water:${Math.round((w.van + w.tot) / 20) * 10}`, soort: 'waterkruising', naam: `Waterkruising${w.type ? ` (${w.type})` : ''}`, station: (w.van + w.tot) / 2, van: w.van, tot: w.tot, bron: BRON_NAAM.obstakels,
+      toelichting: `${w.tot - w.van > 25 ? `Het tracé ligt over ${m(w.tot - w.van)} m in of boven water (een watergang in de lengterichting of een brede kruising)` : `Het tracé kruist water over ${m(w.tot - w.van)} m`}. De sleuf kan hier niet in open ontgraving doorlopen: kruising (boring, zinker of via een kunstwerk) en de opstelplaats van het materieel uitwerken, in overleg met de waterbeheerder. Smallere watergangen dan ${MIN_WATER} m zijn niet als knelpunt opgenomen.` });
+  }
 
   // ---------- Afsluitingen: wegvakken waar de weg dicht moet ----------
   const dicht = (w: Wegvak) => (w.override ? ['A5', 'A6'].includes(w.override.type.auto) : w.classificatie.afsluiting);
@@ -248,4 +317,4 @@ export function kruisingenVan(knelpunten: Knelpunt[]): { sleutel: string; naam: 
   return [...uit.values()];
 }
 
-export const KNELPUNT_SOORTEN: KnelpuntSoort[] = ['rotonde', 'kruispunt', 'wegkruising open', 'perskuip', 'ontvangstkuip', 'inrit', 'bushalte', 'school', 'zorginstelling', 'afsluiting'];
+export const KNELPUNT_SOORTEN: KnelpuntSoort[] = ['rotonde', 'kruispunt', 'wegkruising open', 'perskuip', 'ontvangstkuip', 'inrit', 'bushalte', 'school', 'zorginstelling', 'hulpdienst', 'spoorkruising', 'waterkruising', 'kunstwerk', 'afsluiting'];

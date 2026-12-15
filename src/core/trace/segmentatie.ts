@@ -34,6 +34,8 @@ export class Bronindex {
   readonly snelheid = new Map<number, WkdKenmerk<number>[]>();
   readonly kom = new Map<number, WkdKenmerk<string>[]>();
   readonly categorie = new Map<number, WkdKenmerk<string>[]>();
+  readonly rijstroken = new Map<number, WkdKenmerk<number>[]>();
+  readonly fietsstrook = new Map<number, WkdKenmerk<boolean>[]>();
   readonly bus = new Raster<XY[]>(50);
   constructor(readonly data: Brondata) {
     for (const l of data.busroutes ?? []) this.bus.voegToe(l, bboxVan(l));
@@ -43,6 +45,8 @@ export class Bronindex {
     vul(this.snelheid, data.snelheden);
     vul(this.kom, data.kommen);
     vul(this.categorie, data.wegcategorie);
+    vul(this.rijstroken, data.rijstroken ?? []);
+    vul(this.fietsstrook, data.fietsstroken ?? []);
   }
   /** Kenmerk uit de Wegkenmerkendatabase dat op dit punt van het wegvak geldt. */
   wkd<T>(m: Map<number, WkdKenmerk<T>[]>, wvk: number, p: XY): WkdKenmerk<T> | null {
@@ -86,6 +90,8 @@ export interface Doorsnede {
   voetpad: boolean;
   /** Strook waarin de hartlijn ligt: breedte en grootste aaneengesloten rest naast de sleuf. */
   strook: { breedte: number; rest: number };
+  /** Parkeerstrook waarin de sleuf ligt, of die tussen de sleuf en de rijbaan tegen de rijbaan aan ligt. */
+  parkeer: { breedte: number } | null;
 }
 
 /** Meet de dwarsdoorsnede door de BGT op één punt van het tracé. Offsets positief = links van de tekenrichting. */
@@ -123,8 +129,16 @@ export function meetDoorsnede(index: Bronindex, lijn: Lijn, s: number, sleufBree
   }
   // fiets- en voetpad tellen mee als ze binnen 10 m van de rijbaan liggen (of van de sleuf als er geen rijbaan is)
   const nabij = (x: { van: number; tot: number }) => (rand ? x.tot >= rand[0] - 10 && x.van <= rand[1] + 10 : afst(x) <= 10);
+  // parkeerstrook: de strook waarin de sleuf ligt, of een parkeervlak tussen sleuf en rijbaan dat tegen de rijbaan aan ligt
+  let parkeer: Doorsnede['parkeer'] = null;
+  if (hier === 'parkeervlak' && hierSeg) parkeer = { breedte: r2(hierSeg.tot - hierSeg.van) };
+  else if (rand && !(rand[0] <= 0 && rand[1] >= 0)) {
+    const links = rand[0] > 0; // rijbaan links van de sleuf
+    const pk = segs.find((x) => x.strook === 'parkeervlak' && x.tot - x.van >= 1.5 && (links ? x.van >= 0 && Math.abs(rand![0] - x.tot) <= 1 : x.tot <= 0 && Math.abs(x.van - rand![1]) <= 1));
+    if (pk) parkeer = { breedte: r2(pk.tot - pk.van) };
+  }
   return {
-    positie, inrit: hier === 'inrit', rijbaan, strook,
+    positie, inrit: hier === 'inrit', rijbaan, strook, parkeer,
     fietspad: segs.some((x) => x.strook === 'fietspad' && x.tot - x.van >= 0.8 && nabij(x)),
     voetpad: segs.some((x) => x.strook === 'voetpad' && x.tot - x.van >= 0.8 && nabij(x)),
   };
@@ -138,6 +152,11 @@ export interface Meting {
   categorie: Wegcategorie | null;
   categorieBron: string;
   busroute: boolean | null;
+  /** Eenrichtingsverkeer volgens het NWB; null als de rijrichting niet in de brondata zit. */
+  eenrichting: boolean | null;
+  rijstroken: number | null;
+  /** Fiets- of suggestiestrook op de rijbaan; null als de laag niet bereikbaar was. */
+  fietsstrook: boolean | null;
   doorsnede: Doorsnede | null;
 }
 
@@ -169,7 +188,10 @@ export function meet(index: Bronindex, lijn: Lijn, s: number, sleufBreedte: numb
   }
   // buslijn: een OSM-weg met buslijn binnen 12 m van de wegas
   const busroute = !langs || valtUit(d, 'osm', s) ? null : index.bus.rond(langs.punt, 12).some((l) => dichtstOpLijn(langs.punt, l).afstand <= 12);
-  return { s, weg: w, snelheid, kom, categorie, categorieBron, busroute, doorsnede: valtUit(d, 'bgt', s) ? null : meetDoorsnede(index, lijn, s, sleufBreedte) };
+  const eenrichting = !w || w.rijrichting === undefined ? null : w.rijrichting === 'H' || w.rijrichting === 'T';
+  const rijstroken = !w || !langs || valtUit(d, 'rijstroken', s) ? null : index.wkd(index.rijstroken, w.id, langs.punt)?.waarde ?? null;
+  const fietsstrook = !w || !langs || d.fietsstroken === undefined || valtUit(d, 'fietsstrook', s) ? null : index.wkd(index.fietsstrook, w.id, langs.punt) !== null;
+  return { s, weg: w, snelheid, kom, categorie, categorieBron, busroute, eenrichting, rijstroken, fietsstrook, doorsnede: valtUit(d, 'bgt', s) ? null : meetDoorsnede(index, lijn, s, sleufBreedte) };
 }
 
 export interface RuwWegvak {
@@ -214,7 +236,7 @@ export function segmenteer(traceRD: XY[], sleufBreedte: number, zijde: 'links' |
   for (let i = 0; i <= n; i++) metingen.push(meet(index, lijn, (L * i) / n, sleufBreedte));
 
   // Sleutel per meetpunt: wegkenmerken (uit het wegvak) en profiel (uit de BGT), elk apart gladgestreken.
-  const wegSleutel = glad(metingen.map((m) => (m.weg ? [m.weg.beheerderSoort, m.weg.beheerderNaam, m.weg.gemeente, m.categorie, m.snelheid, m.kom].join('|') : 'geen')));
+  const wegSleutel = glad(metingen.map((m) => (m.weg ? [m.weg.beheerderSoort, m.weg.beheerderNaam, m.weg.gemeente, m.categorie, m.snelheid, m.kom, m.eenrichting, m.fietsstrook].join('|') : 'geen')));
   const positie = glad(metingen.map((m) => m.doorsnede?.positie ?? 'onbekend'));
   const fiets = glad(metingen.map((m) => m.doorsnede?.fietspad ?? null));
   const voet = glad(metingen.map((m) => m.doorsnede?.voetpad ?? null));
@@ -276,8 +298,23 @@ function maakWegvak(ms: Meting[], van: number, tot: number, lijn: Lijn, zijde: '
     k.binnenKom = kommen.length >= metWeg.length / 2
       ? od(meest(kommen), meest(kommen) ? BRON_NAAM.kom : `${BRON_NAAM.kom}: wegvak ligt niet binnen een komgrens`)
       : ontbreekt('kom', 'Ligging ten opzichte van de bebouwde kom onbekend');
+    k.gemeentecode = weg.gemeentecode ? od(weg.gemeentecode, bron) : { waarde: null, soort: 'ontbreekt', bron: 'Gemeentecode niet in de brondata' };
+    const richtingen = metWeg.map((m) => m.eenrichting).filter((x): x is boolean => x !== null);
+    k.eenrichting = richtingen.length >= metWeg.length / 2
+      ? od(meest(richtingen), `${BRON_NAAM.nwb}: ${meest(richtingen) ? 'eenrichtingsverkeer' : 'verkeer in beide richtingen'}`)
+      : { waarde: null, soort: 'ontbreekt', bron: 'Rijrichting niet in de bewaarde brondata; kies "Bronnen verversen"' };
+    const stroken = metWeg.map((m) => m.rijstroken).filter((x): x is number => x !== null);
+    k.rijstroken = stroken.length >= metWeg.length / 2 ? od(meest(stroken), BRON_NAAM.rijstroken) : ontbreekt('rijstroken', `Niet gevuld voor dit wegvak in de ${BRON_NAAM.rijstroken}`);
+    const fs = metWeg.map((m) => m.fietsstrook).filter((x): x is boolean => x !== null);
+    k.fietsstrook = fs.length >= metWeg.length / 2
+      ? od(fs.filter(Boolean).length >= fs.length * 0.3, fs.some(Boolean) ? BRON_NAAM.fietsstrook : `Geen fiets- of suggestiestrook bekend in de ${BRON_NAAM.fietsstrook} (laag is niet overal gevuld)`)
+      : ontbreekt('fietsstrook', 'Fiets- en suggestiestroken niet in de bewaarde brondata; kies "Bronnen verversen"');
+    if (k.rijstroken.waarde !== null && (k.rijstroken.waarde >= 3 || (k.rijstroken.waarde >= 2 && k.eenrichting.waarde))) {
+      handmatig.push(`Rijbaan met ${k.rijstroken.waarde} rijstroken${k.eenrichting.waarde ? ' in één richting' : ''}: de beslistabel gaat uit van één rijstrook per richting. Rijstrookafzetting handmatig beoordelen.`);
+    }
   } else {
     const reden = `Geen weg gevonden binnen ${ZOEK_NWB} m waar het tracé langs loopt`;
+    k.gemeentecode = ontbreekt('nwb', reden); k.eenrichting = ontbreekt('nwb', reden); k.rijstroken = ontbreekt('nwb', reden); k.fietsstrook = ontbreekt('nwb', reden);
     k.wegbeheerder = ontbreekt('nwb', reden); k.gemeente = ontbreekt('nwb', reden); k.straat = ontbreekt('nwb', reden);
     k.wegtype = ontbreekt('nwb', reden); k.maxSnelheid = ontbreekt('nwb', reden); k.binnenKom = ontbreekt('nwb', reden);
   }
@@ -289,7 +326,7 @@ function maakWegvak(ms: Meting[], van: number, tot: number, lijn: Lijn, zijde: '
   // ---- Profiel uit de BGT ----
   const metBgt = ms.filter((m) => m.doorsnede).map((m) => ({ s: m.s, d: m.doorsnede! }));
   if (metBgt.length < ms.length / 2) {
-    for (const veld of ['rijbaanBreedte', 'fietspad', 'voetpad', 'sleufpositie', 'afstandTotRijbaan', 'diepteInRijbaan', 'rijbaanZijde', 'strookBreedte', 'strookRest'] as const) (k[veld] as Kenmerk<unknown>) = ontbreekt('bgt', 'Geen BGT-gegevens voor dit wegvak');
+    for (const veld of ['rijbaanBreedte', 'fietspad', 'voetpad', 'sleufpositie', 'afstandTotRijbaan', 'diepteInRijbaan', 'rijbaanZijde', 'strookBreedte', 'strookRest', 'parkeerBreedte'] as const) (k[veld] as Kenmerk<unknown>) = ontbreekt('bgt', 'Geen BGT-gegevens voor dit wegvak');
   } else {
     const bgt = `${BRON_NAAM.bgt}, ${metBgt.length} doorsneden`;
     const pos = meest(metBgt.map((x) => x.d.positie));
@@ -299,6 +336,11 @@ function maakWegvak(ms: Meting[], van: number, tot: number, lijn: Lijn, zijde: '
     const inStrook = metBgt.filter((x) => x.d.positie === pos);
     k.strookBreedte = od(r1(pct(inStrook.map((x) => x.d.strook.breedte), 0.1)), `${bgt}; smalste 10%`);
     k.strookRest = od(r1(pct(inStrook.map((x) => x.d.strook.rest), 0.1)), `${bgt}; kleinste 10% van de ruimte naast de sleuf`);
+    // Parkeervakken liggen niet aaneengesloten: de strook telt als hij in minstens 30% van de doorsneden voorkomt.
+    const metParkeer = metBgt.filter((x) => x.d.parkeer).map((x) => x.d.parkeer!.breedte);
+    k.parkeerBreedte = metParkeer.length >= Math.max(1, metBgt.length * 0.3)
+      ? od(r1(pct(metParkeer, 0.5)), `${bgt}; parkeervakken aan de werkzijde in ${Math.round((100 * metParkeer.length) / metBgt.length)}% van de doorsneden`)
+      : od(0, `${bgt}; geen parkeerstrook aan de werkzijde`);
     // Maatgevend zijn de doorsneden waar de sleuf in dezelfde strook ligt als het wegvak als geheel (zijstraten en inritten tellen niet mee).
     const eigen = metBgt.filter((x) => x.d.positie === pos && x.d.rijbaan);
     if (eigen.length < Math.max(1, metBgt.length * 0.3)) {
@@ -334,7 +376,7 @@ function maakWegvak(ms: Meting[], van: number, tot: number, lijn: Lijn, zijde: '
   }
 
   for (const [naam, kenmerk] of Object.entries(k) as [string, Kenmerk<unknown>][]) {
-    if (kenmerk.soort === 'ontbreekt' && !['intensiteit', 'vrachtAandeel', 'diepteInRijbaan', 'rijbaanZijde', 'gemeente', 'straat', 'strookBreedte', 'strookRest'].includes(naam)) handmatig.push(`${LABEL[naam] ?? naam} ontbreekt: ${kenmerk.bron}.`);
+    if (kenmerk.soort === 'ontbreekt' && !['intensiteit', 'vrachtAandeel', 'diepteInRijbaan', 'rijbaanZijde', 'gemeente', 'straat', 'strookBreedte', 'strookRest', 'rijstroken', 'gemeentecode', 'parkeerBreedte'].includes(naam)) handmatig.push(`${LABEL[naam] ?? naam} ontbreekt: ${kenmerk.bron}.`);
   }
   return { van, tot, lijn: deelLijn(lijn.pts, van, tot).map(naarWGS), nwbWegvakken: nwbIds, kenmerken: k, handmatig: [...new Set(handmatig)], opmerkingen };
 }
@@ -343,4 +385,5 @@ export const LABEL: Record<string, string> = {
   wegbeheerder: 'Wegbeheerder', gemeente: 'Gemeente', straat: 'Straat', wegtype: 'Wegtype', maxSnelheid: 'Maximumsnelheid', binnenKom: 'Bebouwde kom',
   rijbaanBreedte: 'Rijbaanbreedte', fietspad: 'Fietspad', voetpad: 'Voetpad', sleufpositie: 'Ligging van de sleuf', afstandTotRijbaan: 'Afstand sleuf tot rijbaan',
   diepteInRijbaan: 'Inname van de rijbaan', strookBreedte: 'Breedte van de strook', strookRest: 'Ruimte naast de sleuf', busroute: 'Buslijn', rijbaanZijde: 'Zijde van de rijbaan', intensiteit: 'Intensiteit', vrachtAandeel: 'Aandeel vracht',
+  eenrichting: 'Rijrichting', rijstroken: 'Aantal rijstroken', fietsstrook: 'Fietsstrook', parkeerBreedte: 'Parkeerstrook', gemeentecode: 'Gemeentecode',
 };

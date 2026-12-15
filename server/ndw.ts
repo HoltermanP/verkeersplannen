@@ -5,6 +5,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { AnderWerk, LngLat } from '../src/core';
+import { naarRD, type XY } from '../src/core/geo';
+import { dichtstOpLijn } from '../src/core/trace/ruimtelijk';
+import type { WerkLangsTrace } from '../src/core/trace/types';
 import { DB_PAD } from './db';
 
 export const NDW_FEED = 'https://opendata.ndw.nu/planningsfeed_wegwerkzaamheden_en_evenementen.xml.gz';
@@ -126,6 +129,42 @@ export function zoekWerken(situaties: NdwSituatie[], lijnen: LngLat[][], straal:
     uit.push({ id: s.id, soort: s.soort, omschrijving: s.omschrijving, bron: s.bron, van: s.van, tot: s.tot, afstand: Math.round(afstand), afsluiting: s.afsluiting, positie: [s.werk[0][0], s.werk[0][1]], viaOmleiding });
   }
   return uit.sort((a, b) => a.afstand - b.afstand).slice(0, 60);
+}
+
+/** Werk en evenementen binnen de straal (m) van een tracé die op of na de peildatum nog lopen, met het stuk tracé waar ze aan raken. */
+export function werkenLangsTrace(situaties: NdwSituatie[], lijn: LngLat[], straal: number, vanaf: string): WerkLangsTrace[] {
+  if (lijn.length < 2) return [];
+  const q = [lijn.flat()], rd = lijn.map(naarRD);
+  let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity;
+  for (const [lon, lat] of lijn) { minLon = Math.min(minLon, lon); maxLon = Math.max(maxLon, lon); minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat); }
+  const lat0 = (minLat + maxLat) / 2;
+  const dLat = straal / M_PER_GRAAD, dLon = straal / (M_PER_GRAAD * Math.cos((lat0 * Math.PI) / 180));
+  const uit: WerkLangsTrace[] = [];
+  for (const s of situaties) {
+    if (s.tot < vanaf) continue;
+    if (s.bbox[0] > maxLon + dLon || s.bbox[2] < minLon - dLon || s.bbox[1] > maxLat + dLat || s.bbox[3] < minLat - dLat) continue;
+    const afstand = afstandLijnen(s.werk, q, lat0);
+    if (afstand > straal) continue;
+    // het stuk tracé waar het werk langs ligt: de punten van het werk binnen bereik, geprojecteerd op het tracé
+    let a = Infinity, b = -Infinity;
+    for (const l of s.werk) for (let i = 0; i < l.length; i += 2) {
+      const d = dichtstOpLijn(naarRD([l[i], l[i + 1]]) as XY, rd);
+      if (d.afstand <= straal + 50) { a = Math.min(a, d.station); b = Math.max(b, d.station); }
+    }
+    if (a > b) {
+      // het werk kruist het tracé tussen twee van zijn punten: neem het punt van het tracé dat er het dichtst bij ligt
+      const eigen = s.werk.flatMap((l) => { const o: XY[] = []; for (let i = 0; i < l.length; i += 2) o.push(naarRD([l[i], l[i + 1]]) as XY); return o; });
+      let best = { d: Infinity, st: 0 }, cum = 0;
+      for (let i = 0; i < rd.length; i++) {
+        if (i) cum += Math.hypot(rd[i][0] - rd[i - 1][0], rd[i][1] - rd[i - 1][1]);
+        const d = eigen.length > 1 ? dichtstOpLijn(rd[i], eigen).afstand : Math.hypot(rd[i][0] - eigen[0][0], rd[i][1] - eigen[0][1]);
+        if (d < best.d) best = { d, st: cum };
+      }
+      a = b = best.st;
+    }
+    uit.push({ id: s.id, soort: s.soort, omschrijving: s.omschrijving, bron: s.bron, van: s.van, tot: s.tot, afsluiting: s.afsluiting, afstand: Math.round(afstand), stationVan: Math.round(a), stationTot: Math.round(b) });
+  }
+  return uit.sort((x, y) => x.stationVan - y.stationVan).slice(0, 60);
 }
 
 // ---------- Ophalen en bewaren ----------

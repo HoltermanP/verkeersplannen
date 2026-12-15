@@ -37,6 +37,8 @@ export const tapi = {
   faseer: (id: string) => vraag<Plan>(`/api/traces/${id}/faseer`, post()),
 
   overschrijf: (id: string, wegvakId: string, b: { type: Maatregeltype | null; toelichting: string }) => vraag<Plan>(`/api/traces/${id}/wegvakken/${wegvakId}/override`, post(b)),
+  /** Telling voor een wegvak (of de hele straat); intensiteit null = terug naar het kental van de app. */
+  telling: (id: string, wegvakId: string, b: { intensiteit: number | null; vrachtAandeel?: number | null; bron?: string; heleStraat?: boolean }) => vraag<Plan>(`/api/traces/${id}/wegvakken/${wegvakId}/telling`, post(b)),
   pasKnelpuntAan: (id: string, knelpuntId: string, b: { symbolen: Symbool[]; maatregel: Maatregeltype | null; toelichting: string }) => vraag<Plan>(`/api/traces/${id}/knelpunten/${knelpuntId}/aanpassing`, post(b)),
   zetOmleiding: (id: string, knelpuntId: string, b: { advies: OmleidingAdvies | null; lijn: LngLat[] }) => vraag<Plan>(`/api/traces/${id}/knelpunten/${knelpuntId}/omleiding`, post(b)),
   prijs: (id: string) => vraag<Prijsindicatie>(`/api/traces/${id}/prijs`),
