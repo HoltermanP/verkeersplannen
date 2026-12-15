@@ -6,7 +6,7 @@ import type { Sectie } from '../documenten';
 import { CATALOGUS } from '../maatregelen';
 import { PLANEISEN, type PlaneisStatus, type PlaneisToets } from '../planeisen';
 import type { Klant } from '../types';
-import { geldendType, moetHandmatig, typeCode, type Knelpunt, type Trace, type TraceFase, type Wegvak } from './types';
+import { geldendType, kuipMaten, moetHandmatig, typeCode, type Knelpunt, type Trace, type TraceFase, type Wegvak } from './types';
 
 export interface Traceplan { trace: Trace; wegvakken: Wegvak[]; knelpunten: Knelpunt[]; fasen: TraceFase[] }
 
@@ -66,7 +66,7 @@ export function traceToelichting(plan: Traceplan, klant: Klant | null): Sectie[]
       ['Wegbeheerder(s)', beheerders.join(', ')],
       ['Sleuf', `${getal(i.sleufBreedte)} m breed, aan de ${i.zijde === 'links' ? 'linkerzijde' : 'rechterzijde'} van de weg (gezien in de richting van het tracé)`],
       ['Werkwijze', `voortschrijdend werkvak van maximaal ${i.maxWerkvakLengte} m dat per werkdag ongeveer ${i.dagproductie} m opschuift; afzetting en bebording schuiven mee`],
-      ['Wegkruisingen', `${tel('wegkruising open')} in open ontgraving, ${tel('perskuip')} boring(en) met pers- en ontvangstkuip`],
+      ['Wegkruisingen', `${tel('wegkruising open')} in open ontgraving, ${tel('perskuip')} boring(en) of persing(en) met pers- en ontvangstkuip${tel('perskuip') ? ` (${getal(kuipMaten(i).perskuipLengte)} en ${getal(kuipMaten(i).ontvangstkuipLengte)} m lang, ${getal(kuipMaten(i).kuipBreedte)} m breed, rondom afgezet met hekken)` : ''}`],
       ['Periode', fasen.length ? `${datum(fasen[0].van)} t/m ${datum(fasen[fasen.length - 1].tot)}, ${fasen.length} weekfasen; zie de faseringstabel` : `start ${datum(i.startdatum)}; fasering nog niet bepaald`],
     ],
     alineas: [],

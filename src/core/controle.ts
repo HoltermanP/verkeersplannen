@@ -132,6 +132,14 @@ export function controleer(inv: ControleInvoer): Controle[] {
   const profielGeschat = Object.entries(o.profiel).filter(([, v]) => v.bron === 'geschat').map(([k]) => k);
   if (geschat.length || profielGeschat.length) add({ id: 'geschat', categorie: 'gegevens', titel: 'Geschatte omgevingswaarden', status: 'waarschuwing', toelichting: `Bevestig of corrigeer: ${[...geschat, ...profielGeschat].map(veldNaam).join(', ')}.` });
   const gemeenten = o.gemeenten ?? [];
+  // Kruising of zijwegen binnen de nadering: de app heeft daar borden op de toeleidende wegen gezet
+  const opZijweg = fase.symbolen.filter((x) => x.automatisch && x.zijweg !== undefined);
+  if (opZijweg.length) {
+    const wegen = [...new Set(opZijweg.map((x) => x.zijweg || 'naamloze weg'))];
+    const regeling = opZijweg.filter((x) => x.type === 'verkeerslicht' || x.type === 'verkeersregelaar' || x.code === 'F5' || x.code === 'F6');
+    add({ id: 'zijwegen', categorie: 'tekening', titel: 'Borden op zijwegen en takken', status: 'info', toelichting: `${opZijweg.length} bord(en) en andere symbolen staan op toeleidende wegen (${wegen.join(', ')}), op de resterende afstand tot het werkvak. Controleer de plaats in het werk.` });
+    if (regeling.length) add({ id: 'kruising-regeling', categorie: 'tekening', titel: 'Kruising binnen de wisselstrook', status: 'waarschuwing', toelichting: `Er ligt een kruising binnen de wachtruimte van de wisselstrook: ${a === 'A2' ? 'een voorrangsregeling werkt daar niet goed; kies verkeerslichten of verkeersregelaars' : a === 'A3' ? 'elke tak heeft een eigen verkeerslicht gekregen en de regeling wordt een kruispuntregeling met langere wachttijden' : 'elke tak heeft een eigen post gekregen'}. Stem de regeling af met de wegbeheerder of verkort het werkvak tot voorbij de kruising.` });
+  }
   if (gemeenten.length > 1) add({ id: 'gemeenten', categorie: 'procedure', titel: 'Werk in meerdere gemeenten', status: 'waarschuwing', toelichting: `Het werk ligt in ${gemeenten.map((g) => `${g.naam} (${g.lengte} m)`).join(' en ')}. Deze fase is getoetst aan de regels van ${o.gemeente.waarde.naam || 'de eigen gemeente'}. Vraag de maatregel bij elke wegbeheerder apart aan.` });
   const afgeleid = Object.values(op).filter((v) => v.status === 'afgeleid').length;
   const uitgelezen = Object.values(op).filter((v) => v.status === 'uitgelezen').length;

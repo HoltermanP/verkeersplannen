@@ -226,6 +226,8 @@ export interface Symbool {
   /** Pijl op een routebord. */
   pijl?: 'rechtdoor' | 'links' | 'rechts';
   automatisch: boolean; // door app geplaatst (true) of handmatig (false)
+  /** Staat op een zijweg of tak van een kruising, niet langs de weg van het werkvak (naam van die weg, of leeg). */
+  zijweg?: string;
 }
 
 export interface Fase {

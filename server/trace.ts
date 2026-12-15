@@ -26,6 +26,9 @@ function controleerInvoer(i: TraceInvoer): string | null {
   if (!pos(i.maxWerkvakLengte)) return 'Maximale werkvaklengte moet groter dan 0 zijn.';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(i.startdatum)) return 'Startdatum ontbreekt of is ongeldig.';
   if (!['links', 'rechts'].includes(i.zijde)) return 'Kies de zijde van de weg.';
+  for (const [veld, max] of [['perskuipLengte', 20], ['ontvangstkuipLengte', 20], ['kuipBreedte', 10]] as const) {
+    if (i[veld] !== undefined && (!pos(i[veld]) || i[veld]! > max)) return `De maten van de pers- en ontvangstkuip moeten groter dan 0 zijn (lengte tot 20 m, breedte tot 10 m).`;
+  }
   return null;
 }
 

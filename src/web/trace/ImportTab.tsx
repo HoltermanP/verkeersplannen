@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { importeerTrace, lengteWGS, type Klant, type LngLat, type TraceInvoer } from '../../core';
+import { importeerTrace, kuipMaten, lengteWGS, type Klant, type LngLat, type TraceInvoer } from '../../core';
 import { api } from '../api';
 import { Kaart, type KaartHandle, type TekenModus } from '../Kaart';
 import { AdresZoeker, Getal, Melding, Veld } from '../ui';
@@ -106,6 +106,9 @@ export function ImportTab({ plan, wijzig }: TraceTabProps) {
             <Veld label="Bushalte binnen (m)"><Getal waarde={invoer.afstandBushalte} onChange={(n) => zet({ afstandBushalte: n })} stap={10} /></Veld>
             <Veld label="Dagen per open kruising"><Getal waarde={invoer.dagenPerKruising} onChange={(n) => zet({ dagenPerKruising: n })} stap={1} /></Veld>
             <Veld label="Dagen per boring"><Getal waarde={invoer.dagenPerBoring} onChange={(n) => zet({ dagenPerBoring: n })} stap={1} /></Veld>
+            <Veld label="Perskuip lengte (m)" hint="Inclusief werkruimte"><Getal waarde={kuipMaten(invoer).perskuipLengte} onChange={(n) => zet({ perskuipLengte: n })} stap={0.5} min={1} /></Veld>
+            <Veld label="Ontvangstkuip lengte (m)"><Getal waarde={kuipMaten(invoer).ontvangstkuipLengte} onChange={(n) => zet({ ontvangstkuipLengte: n })} stap={0.5} min={1} /></Veld>
+            <Veld label="Kuipbreedte (m)"><Getal waarde={kuipMaten(invoer).kuipBreedte} onChange={(n) => zet({ kuipBreedte: n })} stap={0.5} min={0.5} /></Veld>
           </div>
           <label className="vinkjes"><input type="checkbox" checked={invoer.afsluitingToegestaan} onChange={(e) => zet({ afsluitingToegestaan: e.target.checked })} /> Volledige afsluiting van een weg is toegestaan als niets anders past</label>
           <p className="hint">De methode per wegkruising (open ontgraving of boring) kies je op het tabblad Knelpunten, nadat het tracé is verwerkt.</p>

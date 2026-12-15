@@ -3,7 +3,7 @@
 
 import { jsPDF } from 'jspdf';
 import {
-  aanloopMeldingen, afstandTekst, DOELGROEP_NAAM, geldendType, lengteWGS, maatTekst, maatvoering, moetHandmatig, naarDXF, principetypes, tekenbasis, toetsTraceEisen, traceTekeningOpmerkingen, traceToelichting, typeCode, zonderOmleidingsroute,
+  knelpuntBasis, knelpuntBreedte,  aanloopMeldingen, afstandTekst, DOELGROEP_NAAM, geldendType, lengteWGS, maatTekst, maatvoering, moetHandmatig, naarDXF, principetypes, tekenbasis, toetsTraceEisen, traceTekeningOpmerkingen, traceToelichting, typeCode, zonderOmleidingsroute,
   type Klant, type Knelpunt, type LngLat, type Maat, type Symbool, type Wegvak,
 } from '../../core';
 import { A3, dwarsprofielBlok, kaartOpname, legenda, noordpijl, nederlandseMaten, nummerPaginas, opmerkingenBlok, RAND, ruimOp, schaalbalk, statusTekst as eisStatus, STIJL, tabel, tekenhoofd, maatOpmaakPdf, tekenMaatvoering, tekenSymbolen, TekstPagina, type Kop } from '../pdf';
@@ -58,14 +58,13 @@ function watermerk(doc: jsPDF, tekst: string) {
 }
 
 function basisVan(k: Knelpunt, m: ReturnType<typeof maatregelVan>, plan: Plan) {
-  const w = plan.wegvakken.find((x) => x.id === k.wegvakId);
-  return w && m ? tekenbasis(w, plan.trace.invoer, k.werkvak, m, k.naam, k.aanloop) : null;
+  return knelpuntBasis(k, plan.wegvakken.find((x) => x.id === k.wegvakId), plan.trace.invoer, m);
 }
 
 /** Breedtematen ter plaatse van een knelpunt: werkvak en wat er van de rijbaan overblijft. */
 function breedtes(k: Knelpunt, m: ReturnType<typeof maatregelVan>, plan: Plan): string[] {
   const basis = basisVan(k, m, plan);
-  const sleuf = `Werkvak: ${maatTekst(lengteWGS(k.werkvak))} lang, ${maatTekst(plan.trace.invoer.sleufBreedte)} breed`;
+  const sleuf = `Werkvak: ${maatTekst(lengteWGS(k.werkvak))} lang, ${maatTekst(knelpuntBreedte(k, plan.trace.invoer))} breed${k.kuip ? ' (kuip, rondom afgezet met hekken)' : ''}`;
   return basis ? [sleuf, `Veiligheidsruimte: ${basis.ruimte.veiligheidsruimte} m`, `Rest rijbaan: ${basis.ruimte.restRijbaan} m (was ${basis.ruimte.rijbaan.origineel} m)`] : [sleuf];
 }
 
@@ -229,7 +228,7 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
       const sym = symbolenVan(k, plan0);
       const m = maatregelVan(k, plan0);
       const dichtbij = sym.filter((s) => !['WIU-OML', 'WIU-AFGESLOTEN'].includes(s.code ?? ''));
-      const { mmPerMeter } = await kaartPagina([...k.werkvak, k.positie, ...dichtbij.map((s) => s.positie)], 'bgt', { werkvakken: [{ lijn: k.werkvak, breedte: trace.invoer.sleufBreedte }], omleidingen: [] }, { maxZoom: 19.5, lijnen: [{ lijn: trace.lijn, kleur: '#c01c28', breedte: 2 }], punten: [{ positie: k.positie, kleur: KNELPUNT_KLEUR[k.soort] }] }, sym,
+      const { mmPerMeter } = await kaartPagina([...k.werkvak, k.positie, ...dichtbij.map((s) => s.positie)], 'bgt', { werkvakken: [{ lijn: k.werkvak, breedte: knelpuntBreedte(k, trace.invoer) }], omleidingen: [] }, { maxZoom: 19.5, lijnen: [{ lijn: trace.lijn, kleur: '#c01c28', breedte: 2 }], punten: [{ positie: k.positie, kleur: KNELPUNT_KLEUR[k.soort] }] }, sym,
         { lijnen: maatvoering(k.werkvak, sym, k.aanloop), kant: trace.invoer.zijde === 'links' ? -1 : 1 });
       const fase = plan0.fasen.find((f) => f.knelpunten.includes(k.id));
       const y = kolom(k.naam, [
@@ -246,7 +245,7 @@ export async function maakTraceplanPdf(plan0: Plan, opties: TracePdfOpties = {})
       if (basis) dwarsprofielBlok(doc, basis, lx, profielY, 90);
       opmerkingenBlok(doc, [
         k.toelichting,
-        ...(k.aangepast ? [`Tekening aangepast door ${k.aangepast.naam} op ${datumNL(k.aangepast.op)}: ${k.aangepast.toelichting}`] : ['Plaatsing automatisch bepaald op basis van het maatregeltype van het wegvak.']),
+        ...(k.aangepast ? [`Tekening aangepast door ${k.aangepast.naam} op ${datumNL(k.aangepast.op)}: ${k.aangepast.toelichting}`] : [k.kuip ? 'Plaatsing automatisch bepaald met de maten van de kuip en het dwarsprofiel ter plaatse.' : 'Plaatsing automatisch bepaald op basis van het maatregeltype van het wegvak.']),
         ...(k.aangepast ? [] : aanloopMeldingen(k.werkvak, k.aanloop)),
         ...(k.omleidingLijn ? ['Omleiding: zie de volgende tekening.'] : []),
         ...traceTekeningOpmerkingen(m?.auto),
@@ -318,7 +317,7 @@ export function maakTraceplanDxf(plan0: Plan, wegbeheerder?: string): string {
   return naarDXF([
     ...plan.wegvakken.map((w) => ({ fase: { werkvak: w.lijn, naam: `wegvak ${w.volgorde} ${codeVan(w)}${merk}`, werkvakBreedte: b, omleiding: [] }, symbolen: [] })),
     ...plan.knelpunten.filter((k) => k.soort !== 'inrit' || k.symbolen.length).map((k) => ({
-      fase: { werkvak: k.werkvak, naam: `${k.naam}${merk}`, werkvakBreedte: b, omleiding: k.omleidingLijn ?? [], omleidingAdvies: k.omleiding },
+      fase: { werkvak: k.werkvak, naam: `${k.naam}${merk}`, werkvakBreedte: knelpuntBreedte(k, plan.trace.invoer), omleiding: k.omleidingLijn ?? [], omleidingAdvies: k.omleiding },
       symbolen: symbolenVan(k, plan0),
     })),
   ]);

@@ -3,22 +3,26 @@
 
 import { aanloopUitLijn, type Aanloop } from '../aanloop';
 import { Lijn, naarWGS } from '../geo';
-import { plaatsSymbolen } from '../plaatsing';
+import { plaatsSymbolen, putAfzetting } from '../plaatsing';
 import type { RuimteResultaat } from '../ruimte';
 import type { Fase, LngLat, Omgeving, Symbool } from '../types';
 import { legeIntake } from '../werktypes';
 import { basisProfiel, ruimteVanWegvak } from './classificatie';
-import { geldendType, moetHandmatig, typeCode, type Knelpunt, type Maatregeltype, type TraceInvoer, type Wegvak } from './types';
+import { geldendType, moetHandmatig, typeCode, type Knelpunt, type Maatregeltype, type TraceInvoer, type Wegvak, type WegvakKenmerken } from './types';
 
 export interface Tekenbasis { fase: Fase; omgeving: Omgeving; ruimte: RuimteResultaat; symbolen: Symbool[] }
 
-/** Werkvak met automatisch geplaatste symbolen voor een maatregeltype op een wegvak. Null als de kenmerken daarvoor ontbreken. */
-export function tekenbasis(w: Wegvak, invoer: TraceInvoer, werkvak: LngLat[], type: Maatregeltype, naam: string, aanloop?: Aanloop): Tekenbasis | null {
-  const r = ruimteVanWegvak(w.kenmerken, invoer.sleufBreedte);
+/**
+ * Werkvak met automatisch geplaatste symbolen voor een maatregeltype op een wegvak. Null als de kenmerken daarvoor ontbreken.
+ * Met 'kuip' gelden de eigen breedte en het eigen dwarsprofiel van een pers- of ontvangstkuip, en wordt de kuip rondom afgezet.
+ */
+export function tekenbasis(w: Wegvak, invoer: TraceInvoer, werkvak: LngLat[], type: Maatregeltype, naam: string, aanloop?: Aanloop, kuip?: { breedte: number; kenmerken: WegvakKenmerken }): Tekenbasis | null {
+  const breedte = kuip?.breedte ?? invoer.sleufBreedte;
+  const r = ruimteVanWegvak(kuip?.kenmerken ?? w.kenmerken, breedte);
   if (!r || werkvak.length < 2) return null;
-  const fase: Fase = { id: w.id, naam, werkvak, aanloop, positie: r.fase.positie, zijde: r.fase.zijde, werkvakBreedte: invoer.sleufBreedte, keuze: type, symbolenVergrendeld: false, symbolen: [], omleiding: [] };
+  const fase: Fase = { id: w.id, naam, werkvak, aanloop, positie: r.fase.positie, zijde: r.fase.zijde, werkvakBreedte: breedte, keuze: type, symbolenVergrendeld: false, symbolen: [], omleiding: [] };
   const intake = legeIntake();
-  const symbolen = plaatsSymbolen({ fase, keuze: type, extra: [], ruimte: r.ruimte, omgeving: r.omgeving, intake, profiel: basisProfiel() });
+  const symbolen = plaatsSymbolen({ fase, keuze: type, extra: [], ruimte: r.ruimte, omgeving: r.omgeving, intake, profiel: basisProfiel(), put: !!kuip });
   return { fase, omgeving: r.omgeving, ruimte: r.ruimte, symbolen };
 }
 
@@ -64,8 +68,20 @@ export function principetypes(wegvakken: Wegvak[], invoer: TraceInvoer, trace: L
   return [...uit.values()].sort((a, b) => b.lengte - a.lengte);
 }
 
-/** Automatische symbolen voor een knelpunt bij de gekozen maatregel, op het werkvak van het knelpunt. */
-export function knelpuntSymbolen(k: Knelpunt, w: Wegvak | undefined, invoer: TraceInvoer, type: Maatregeltype): Symbool[] {
-  if (!w) return [];
-  return tekenbasis(w, invoer, k.werkvak, type, k.naam, k.aanloop)?.symbolen ?? [];
+/** Breedte van het werkvak op de detailtekening: de kuip bij een boring, anders de sleuf. */
+export const knelpuntBreedte = (k: Knelpunt, invoer: TraceInvoer) => k.kuip?.breedte ?? invoer.sleufBreedte;
+
+/** Tekenbasis van een knelpunt; een kuip rekent met zijn eigen maten en meting. Null als het dwarsprofiel ontbreekt. */
+export function knelpuntBasis(k: Knelpunt, w: Wegvak | undefined, invoer: TraceInvoer, type: Maatregeltype | null): Tekenbasis | null {
+  if (!w || !type) return null;
+  if (k.kuip && !k.kuip.kenmerken) return null;
+  return tekenbasis(w, invoer, k.werkvak, type, k.naam, k.aanloop, k.kuip ? { breedte: k.kuip.breedte, kenmerken: k.kuip.kenmerken! } : undefined);
+}
+
+/**
+ * Automatische symbolen voor een knelpunt bij de gekozen maatregel, op het werkvak van het knelpunt.
+ * Een kuip krijgt altijd de afzetting rondom, ook als er (nog) geen maatregel voor het verkeer is.
+ */
+export function knelpuntSymbolen(k: Knelpunt, w: Wegvak | undefined, invoer: TraceInvoer, type: Maatregeltype | null): Symbool[] {
+  return knelpuntBasis(k, w, invoer, type)?.symbolen ?? (k.kuip ? putAfzetting(k.werkvak, k.kuip.breedte) : []);
 }

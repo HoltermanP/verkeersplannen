@@ -1,5 +1,5 @@
 import { bordDatum, omleidingsBorden } from './bebording';
-import { aanloopSleutel, geleiding, type AanloopEinde } from './aanloop';
+import { aanloopSleutel, geleiding, type AanloopEinde, type AanloopTak } from './aanloop';
 import { lengteWGS, Lijn, naarWGS } from './geo';
 import { snelheidsParameters } from './profiel/landelijk';
 import type { ProfielWaarden } from './profiel/resolve';
@@ -27,6 +27,26 @@ export interface PlaatsingInvoer {
   profiel: ProfielWaarden;
   /** Uitvoeringsperiode (ISO-datums) voor teksten op borden. */
   periode?: { start: string; eind: string };
+  /** Diepe ontgraving (pers- of ontvangstkuip): altijd rondom aaneengesloten afzetten met hekken, ook als het werk in de rijbaan ligt. */
+  put?: boolean;
+}
+
+const HEK = 3.5; // lengte van één afzethek (m)
+export const PUT_HEK_LABEL = 'Afzethek rondom de kuip (aaneengesloten, tastbaar, gekoppeld)';
+/** Stations/offsets van een gesloten ring hekken om een rechthoekig werkvak van L x wb: per zijde gelijk verdeeld, zonder gaten. */
+function ringHekken(L: number, wb: number, zet: (s: number, o: number) => void) {
+  const langs = Math.max(1, Math.ceil(L / HEK)), dwars = Math.max(1, Math.ceil(wb / HEK));
+  for (let i = 0; i < langs; i++) for (const z of [1, -1]) zet(((i + 0.5) * L) / langs, z * (wb / 2 + 0.1));
+  for (let i = 0; i < dwars; i++) for (const s of [-0.2, L + 0.2]) zet(s, -wb / 2 + ((i + 0.5) * wb) / dwars);
+}
+
+/** Alleen de afzetting rondom een kuip, voor als het dwarsprofiel van de weg ter plaatse niet bekend is. */
+export function putAfzetting(werkvak: Fase['werkvak'], breedte: number): Symbool[] {
+  if (werkvak.length < 2) return [];
+  const lijn = Lijn.vanWGS(werkvak);
+  const out: Symbool[] = [];
+  ringHekken(lijn.lengte, breedte, (s, o) => out.push({ id: nid('afzethek'), type: 'afzethek', positie: naarWGS(lijn.offset(s, o)), rotatie: lijn.bearing(Math.min(Math.max(s, 0), lijn.lengte)), automatisch: true, label: PUT_HEK_LABEL }));
+  return out;
 }
 
 /** Zijdelingse afstand (m, vanaf de werkvaklijn richting rijbaan) van de rijbaanrand aan de werkzijde en aan de overzijde. */
@@ -38,7 +58,7 @@ export function rijbaanRanden(fase: Pick<Fase, 'werkvakBreedte' | 'positie'>, ru
   return { randWerkzijde, randOverzijde: randWerkzijde + rijbaan };
 }
 
-export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, profiel, periode }: PlaatsingInvoer): Symbool[] {
+export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, profiel, periode, put }: PlaatsingInvoer): Symbool[] {
   if (fase.werkvak.length < 2) return [];
   const lijn = Lijn.vanWGS(fase.werkvak);
   const L = lijn.lengte;
@@ -76,10 +96,33 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
   // de nadering naar verhouding op. Zo blijft de volgorde gelijk en staan ze niet op een hoop bij het einde van de weg.
   const aanloop = fase.aanloop && fase.aanloop.sleutel === aanloopSleutel(fase.werkvak) ? fase.aanloop : undefined;
   const kantVan = (n: Nadering) => (n.s0 === 0 ? aanloop?.voor : aanloop?.na);
+  const wegLengte = (n: Nadering) => { const k = kantVan(n); return k && k.lijn.length >= 2 ? lengteWGS(k.lijn) : 0; };
+  // Eindigt de weg op een kruising, dan komt het verkeer over de takken van die kruising: wat niet meer op de weg zelf past,
+  // komt op elke tak te staan, op de afstand die nog over is.
+  const eindTakken = (n: Nadering): AanloopTak[] => { const k = kantVan(n); return k?.einde === 'kruispunt' ? (k.takken ?? []).filter((x) => x.eind) : []; };
   const krimp = (n: Nadering) => {
     const k = kantVan(n);
-    if (!k || k.einde === 'lengte' || k.einde === 'onbekend') return 1;
-    return Math.min(1, Math.max(0, (k.lijn.length >= 2 ? lengteWGS(k.lijn) : 0) - 1) / d);
+    if (!k || k.einde === 'lengte' || k.einde === 'onbekend' || eindTakken(n).length) return 1;
+    return Math.min(1, Math.max(0, wegLengte(n) - 1) / d);
+  };
+  /** Zijdelingse afstand van de wegas van een zijweg tot een bord rechts van het verkeer dat naar de aansluiting rijdt. */
+  const TAK_OFFSET = 3.2;
+  /** Zet een symbool op een zijweg of tak, x meter vanaf de aansluiting; nooit twee keer hetzelfde op dezelfde plek. */
+  const zetOpTak = (tak: AanloopTak, x: number, type: SymboolType, extraProps: Partial<Symbool> = {}, offset = TAK_OFFSET) => {
+    const l = Lijn.vanWGS(tak.lijn);
+    if (x > l.lengte + 0.5 && tak.einde === 'doodlopend') return; // over een doodlopende weg komt geen doorgaand verkeer
+    const s = Math.min(Math.max(x, 5), Math.max(5, l.lengte));
+    const positie = naarWGS(l.offset(s, offset));
+    const zelfde = out.some((q) => q.zijweg !== undefined && q.type === type && q.code === extraProps.code && lengteWGS([q.positie, positie]) < 6);
+    if (zelfde) return;
+    const waar = tak.naam ? `${tak.eind ? 'tak' : 'zijweg'} ${tak.naam}` : tak.eind ? 'tak van de kruising' : 'zijweg';
+    out.push({ id: nid(type), type, positie, rotatie: (l.bearing(s) + 180) % 360, automatisch: true, ...extraProps, zijweg: tak.naam ?? '', label: `${extraProps.label ?? symboolOmschrijving(type, extraProps.code)} (op ${waar})` });
+  };
+  /** Zet een symbool op afstand D vóór het werkvak; past dat niet meer vóór de kruising, dan op elke tak. */
+  const zetVoor = (n: Nadering, D: number, type: SymboolType, o: number, extraProps: Partial<Symbool> = {}, noot = '') => {
+    const takken = eindTakken(n), len = wegLengte(n);
+    if (takken.length && D > len - 1) { for (const tak of takken) zetOpTak(tak, D - len, type, extraProps, type === 'verkeersregelaar' ? TAK_OFFSET - 1 : TAK_OFFSET); return; }
+    zet(type, voor(n, D), o, extraProps, noot);
   };
   // lengte waarover de rijstrook vóór het werkvak al bezet is: de invoeging aan de werkzijde, de uitloop aan de overzijde
   const UITLOOP = 10;
@@ -94,7 +137,7 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
 
   // ---------- Borden per nadering ----------
   for (const n of naderingen) {
-    const bord = (code: string, dist: number, label?: string, tekst?: string, noot = '') => zet('bord', voor(n, dist), n.offsetBord, { code, label, ...(tekst ? { tekst } : {}) }, noot);
+    const bord = (code: string, dist: number, label?: string, tekst?: string, noot = '') => zetVoor(n, dist, 'bord', n.offsetBord, { code, label, ...(tekst ? { tekst } : {}) }, noot);
     const f = krimp(n), einde = kantVan(n)?.einde;
     const noot = f < 1 && einde ? NOOT[einde] : '';
     // borden van de voorwaarschuwing: op een deel van de afstand d, naar verhouding dichterbij als de weg korter is
@@ -113,10 +156,10 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
     // voorrang, licht en regelaar staan vóór het punt waar de rijstrook bezet raakt: daar wacht het verkeer
     if (a === 'A2') bord(n.werkzijde ? 'F5' : 'F6', bezet(n) + 2);
     if (a === 'A3') {
-      zet('verkeerslicht', voor(n, bezet(n) + 2), n.offsetBord);
+      zetVoor(n, bezet(n) + 2, 'verkeerslicht', n.offsetBord);
       bord('WIU-WACHT', bezet(n) + 4);
     }
-    if (a === 'A4') zet('verkeersregelaar', voor(n, bezet(n) + 2), n.offsetBord + 1);
+    if (a === 'A4') zetVoor(n, bezet(n) + 2, 'verkeersregelaar', n.offsetBord + 1);
     if (a === 'A5') {
       // het inrijverbod geldt voor de richting die wordt omgeleid
       if ((n.richting === 1) === (omgeleid === 'heen')) {
@@ -132,6 +175,19 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
       // afzetting dwars over de rijbaan
       const s = voor(n, 1);
       for (let o = randWerkzijde; o <= randOverzijde; o += 3.5) zet('schrikhek', s, o);
+    }
+  }
+  // ---------- Zijwegen ----------
+  // Verkeer dat tussen de voorwaarschuwing en het werkvak de weg op draait, heeft de borden op de weg zelf niet gezien.
+  if (opRijbaan || snelheid >= 50) {
+    for (const n of naderingen) {
+      const bereik = Math.min(d * krimp(n), wegLengte(n));
+      for (const tak of kantVan(n)?.takken ?? []) {
+        if (tak.eind || tak.op >= bereik - 5) continue;
+        const x = Math.min(15, Math.max(5, lengteWGS(tak.lijn) / 2));
+        zetOpTak(tak, x, 'bord', { code: 'J16', tekst: `${Math.max(10, Math.round((tak.op + x) / 10) * 10)} m` });
+        if (a === 'A6') zetOpTak(tak, x + 10, 'bord', { code: 'WIU-AFGESLOTEN', tekst: [straat || 'Weg', 'afgesloten', periodeTekst].filter(Boolean).join('\n') });
+      }
     }
   }
   // tijdelijk parkeerverbod: aan begin en eind en herhaald langs de strook, met de periode op het onderbord
@@ -165,7 +221,9 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
   }
   // werkvak zelf omzetten met afzethekken (tastbaar voor voetgangers) als het buiten de rijbaan ligt
   // of grenst aan voetgangers/fietsers
-  if (!ruimte.werkInRijbaan || ruimte.voet.inname > 0 || ruimte.fiets.inname > 0) {
+  if (put) {
+    ringHekken(L, wb, (s, o) => zet('afzethek', s, o, { label: PUT_HEK_LABEL }));
+  } else if (!ruimte.werkInRijbaan || ruimte.voet.inname > 0 || ruimte.fiets.inname > 0) {
     for (let s = 0; s <= L + 1e-6; s += 3.5) {
       zet('afzethek', s, wb / 2 + 0.1);
       zet('afzethek', s, -(wb / 2 + 0.1));

@@ -32,11 +32,23 @@ export interface TraceInvoer {
   /** Extra werkdagen per wegkruising in open ontgraving en per boring (voor de fasering). */
   dagenPerKruising: number;
   dagenPerBoring: number;
+  /** Maten (m) van de pers- en ontvangstkuip bij een boring of persing, inclusief werkruimte. Ontbreken ze (ouder plan), dan gelden KUIP_STANDAARD. */
+  perskuipLengte?: number;
+  ontvangstkuipLengte?: number;
+  kuipBreedte?: number;
 }
+
+/** Standaardmaten van de kuipen: aanname van de app, per project aan te passen. */
+export const KUIP_STANDAARD = { perskuipLengte: 4, ontvangstkuipLengte: 2.5, kuipBreedte: 2 };
+export const kuipMaten = (i: TraceInvoer) => ({
+  perskuipLengte: i.perskuipLengte ?? KUIP_STANDAARD.perskuipLengte,
+  ontvangstkuipLengte: i.ontvangstkuipLengte ?? KUIP_STANDAARD.ontvangstkuipLengte,
+  kuipBreedte: i.kuipBreedte ?? KUIP_STANDAARD.kuipBreedte,
+});
 
 export const standaardInvoer = (vandaag = new Date().toISOString().slice(0, 10)): TraceInvoer => ({
   sleufBreedte: 0.6, zijde: 'rechts', dagproductie: 100, startdatum: vandaag, maxWerkvakLengte: 100, standaardMethode: 'open',
-  afsluitingToegestaan: false, afstandSchoolZorg: 200, afstandBushalte: 50, dagenPerKruising: 1, dagenPerBoring: 2,
+  afsluitingToegestaan: false, afstandSchoolZorg: 200, afstandBushalte: 50, dagenPerKruising: 1, dagenPerBoring: 2, ...KUIP_STANDAARD,
 });
 
 export interface Trace {
@@ -198,6 +210,11 @@ export interface Knelpunt {
   symbolen: Symbool[];
   omleiding?: OmleidingAdvies;
   omleidingLijn?: LngLat[];
+  /**
+   * Pers- of ontvangstkuip: eigen maten en een eigen meting van het dwarsprofiel, want de kuip is breder dan de sleuf.
+   * kenmerken is null als er ter plaatse geen rijbaan of BGT is gevonden; handmatig geeft aan waarom er geen maatregel is voorgesteld.
+   */
+  kuip?: { lengte: number; breedte: number; kenmerken: WegvakKenmerken | null; handmatig: string[] };
   /** Handmatige aanpassing (symbolen verplaatst/toegevoegd, maatregel gewijzigd). */
   aangepast?: { toelichting: string; door: string; naam: string; op: string };
 }

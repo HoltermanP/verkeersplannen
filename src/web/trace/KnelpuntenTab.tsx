@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  aanloopMeldingen, afstandTekst, autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, geldendType, KNELPUNT_SOORTEN, knelpuntSymbolen, kruisingenVan, maatvoering, omleidingSleutel, SYMBOOL_NAMEN, symboolOmschrijving, tekenbasis, typeCode,
+  aanloopMeldingen, afstandTekst, autoOmleidingNodig, BORDEN, DOELGROEP_NAAM, geldendType, KNELPUNT_SOORTEN, knelpuntBasis, knelpuntBreedte, knelpuntSymbolen, kruisingenVan, maatvoering, omleidingSleutel, SYMBOOL_NAMEN, symboolOmschrijving, typeCode,
   type Knelpunt, type KnelpuntSoort, type KruisingMethode, type Maatregeltype, type Symbool, type SymboolType,
 } from '../../core';
 import { Kaart, type KaartHandle } from '../Kaart';
@@ -16,16 +16,18 @@ const PALET: { type: SymboolType; code?: string }[] = [
   ...(['baken', 'afzethek', 'schrikhek', 'barrier', 'verkeerslicht', 'verkeersregelaar', 'pijlwagen', 'flitslicht', 'rijplaat', 'loopplank', 'tekst'] as SymboolType[]).map((type) => ({ type })),
 ];
 
-/** Maatregel die bij een knelpunt geldt: de eigen (aangepaste) maatregel, anders die van het wegvak. */
+/**
+ * Maatregel die bij een knelpunt geldt: de eigen (aangepaste) maatregel, anders die van het wegvak.
+ * Een kuip neemt het type van het wegvak niet over: dat is bepaald voor de smalle sleuf, niet voor de bredere kuip.
+ */
 export function maatregelVan(k: Knelpunt, plan: Plan): Maatregeltype | null {
   const w = plan.wegvakken.find((x) => x.id === k.wegvakId);
-  return k.maatregel ?? (w ? geldendType(w) : null);
+  return k.maatregel ?? (!k.kuip && w ? geldendType(w) : null);
 }
 /** Symbolen van de detailtekening: de bewaarde aanpassing, anders de automatische plaatsing. */
 export function symbolenVan(k: Knelpunt, plan: Plan): Symbool[] {
   if (k.symbolen.length || k.aangepast) return k.symbolen;
-  const m = maatregelVan(k, plan);
-  return m ? knelpuntSymbolen(k, plan.wegvakken.find((x) => x.id === k.wegvakId), plan.trace.invoer, m) : [];
+  return knelpuntSymbolen(k, plan.wegvakken.find((x) => x.id === k.wegvakId), plan.trace.invoer, maatregelVan(k, plan));
 }
 
 export function KnelpuntenTab({ plan, zetPlan, wijzig }: TraceTabProps) {
@@ -85,7 +87,7 @@ export function KnelpuntenTab({ plan, zetPlan, wijzig }: TraceTabProps) {
               </tr>
             ))}
           </tbody></table>
-          <p className="hint">Bij een boring komen er een pers- en een ontvangstkuip als knelpunt; de kruisende weg blijft open.</p>
+          <p className="hint">Bij een boring of persing komen er een pers- en een ontvangstkuip als knelpunt; de kruisende weg blijft open. Elke kuip wordt met zijn eigen maten beoordeeld en rondom afgezet met hekken.</p>
         </div>
         <div className="scrol" style={{ maxHeight: 420 }}>
           <table className="lijst-tabel">
@@ -131,7 +133,7 @@ function Detail({ k, plan, zetPlan, terug, volgende, kies }: { k: Knelpunt; plan
 
   async function bepaalOmleiding() {
     if (!w || !maatregel) return;
-    const basis = tekenbasis(w, trace.invoer, k.werkvak, maatregel, k.naam, k.aanloop);
+    const basis = knelpuntBasis(k, w, trace.invoer, maatregel);
     if (!basis) { setFout('De kenmerken van het wegvak ontbreken; de omleiding kan niet automatisch worden bepaald.'); return; }
     setFout('');
     try {
@@ -178,7 +180,7 @@ function Detail({ k, plan, zetPlan, terug, volgende, kies }: { k: Knelpunt; plan
             ref={kaart}
             hoogte="calc(100vh - 290px)"
             start={{ center: k.positie, zoom: 18 }}
-            werkvakken={[{ id: k.id, naam: k.naam, lijn: k.werkvak, breedte: trace.invoer.sleufBreedte, actief: true }]}
+            werkvakken={[{ id: k.id, naam: k.naam, lijn: k.werkvak, breedte: knelpuntBreedte(k, trace.invoer), actief: true }]}
             lijnen={[{ id: 'trace', lijn: trace.lijn, kleur: '#c01c28', breedte: 2 }]}
             omleidingen={routes.length ? routes.filter((r) => r.doelgroep !== 'vracht').map((r) => r.lijn) : k.omleidingLijn ? [k.omleidingLijn] : []}
             omleidingenVracht={routes.filter((r) => r.doelgroep === 'vracht').map((r) => r.lijn)}
@@ -201,7 +203,8 @@ function Detail({ k, plan, zetPlan, terug, volgende, kies }: { k: Knelpunt; plan
         <div className="controlepaneel">
           <div className="kaartje">
             <p>{k.toelichting}</p>
-            <p className="hint">Bron: {k.bron}. Werkvak {station(k.van)} - {station(k.tot)}.{k.methode && ` Methode: ${k.methode === 'open' ? 'open ontgraving' : 'boring'}.`}</p>
+            <p className="hint">Bron: {k.bron}. Werkvak {station(k.van)} - {station(k.tot)}.{k.methode && ` Methode: ${k.methode === 'open' ? 'open ontgraving' : 'boring'}.`}{k.kuip && ` Kuip ${k.kuip.lengte} x ${k.kuip.breedte} m.`}</p>
+            {k.kuip?.handmatig.map((m, i) => <div key={i} className="controle waarschuwing">{m}</div>)}
             {aanloopMeldingen(k.werkvak, k.aanloop).map((m, i) => <div key={i} className="controle waarschuwing">{m}</div>)}
             {k.aangepast && <Melding soort="info">Aangepast door {k.aangepast.naam} op {tijdNL(k.aangepast.op)}: {k.aangepast.toelichting}</Melding>}
           </div>
@@ -209,7 +212,7 @@ function Detail({ k, plan, zetPlan, terug, volgende, kies }: { k: Knelpunt; plan
             <h4>Maatregel ter plaatse</h4>
             {maatregel
               ? <><p><b>{typeCode(maatregel)}</b>: {naamMaatregel(maatregel.auto)}</p><TypeKiezer waarde={maatregel} onChange={zetMaatregel} /></>
-              : <><p className="handmatig">Het wegvak staat op handmatig beoordelen; er is nog geen maatregel.</p><button onClick={() => zetMaatregel({ auto: 'A0', fiets: 'F0', voet: 'V0' })}>Maatregel kiezen</button></>}
+              : <><p className="handmatig">{k.kuip ? 'Voor de kuip is geen maatregel voor het verkeer bepaald; alleen de afzetting rondom is getekend.' : 'Het wegvak staat op handmatig beoordelen; er is nog geen maatregel.'}</p><button onClick={() => zetMaatregel({ auto: 'A0', fiets: 'F0', voet: 'V0' })}>Maatregel kiezen</button></>}
           </div>
           {gekozenSymbool && (
             <div className="kaartje">

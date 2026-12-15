@@ -1,33 +1,36 @@
 // Knelpuntdetectie: plekken langs het tracé die maatwerk vragen en een eigen detailtekening krijgen.
 // Zuivere functie van tracé + brondata + wegvakken. De maatregel op een knelpunt is maatwerk van de
-// verkeerskundige; de app stelt er zelf geen voor (behalve het type van het wegvak bij een afsluiting).
+// verkeerskundige; de app stelt er zelf geen voor, behalve het type van het wegvak bij een afsluiting en de
+// afzetting van een pers- of ontvangstkuip (die wordt met de maten van de kuip opnieuw gemeten en beoordeeld).
 
 import { Wegennet } from '../aanloop';
 import { Lijn, naarWGS, type XY } from '../geo';
 import type { LngLat } from '../types';
-import { BRON_NAAM, type Brondata, type NwbWegvak } from './brondata';
+import { BRON_NAAM, valtUit, type Brondata, type NwbWegvak } from './brondata';
+import { classificeer } from './classificatie';
 import { deelLijn, dichtstOpLijn, hoekTussen, snijpunten } from './ruimtelijk';
-import { Bronindex, isAutoweg, isRotonde } from './segmentatie';
-import { geldendType, type Knelpunt, type KnelpuntSoort, type KruisingMethode, type TraceInvoer, type Wegvak } from './types';
+import { Bronindex, isAutoweg, isRotonde, meetDoorsnede } from './segmentatie';
+import { geldendType, kuipMaten, type Beslisregel, type Kenmerk, type Knelpunt, type KnelpuntSoort, type KruisingMethode, type TraceInvoer, type Wegvak, type WegvakKenmerken } from './types';
 
 /** Afstand (m) waarbinnen een rotonde of kruispunt bij het tracé hoort. */
 export const NABIJ_KRUISPUNT = 25;
 /** Ruimte (m) voor en na een knelpunt die op de detailtekening komt. */
 export const MARGE_TEKENING = 15;
-/** Afstand (m) van de pers- en ontvangstkuip tot de kant van de gekruiste rijbaan. */
+/** Afstand (m) van de rand van de pers- en ontvangstkuip tot de kant van de gekruiste rijbaan. */
 export const KUIP_AFSTAND = 3;
 
-type Ruw = Pick<Knelpunt, 'sleutel' | 'soort' | 'naam' | 'station' | 'van' | 'tot' | 'toelichting' | 'bron'> & { punt?: XY; kruising?: string; methode?: KruisingMethode; maatregel?: Knelpunt['maatregel'] };
+type Ruw = Pick<Knelpunt, 'sleutel' | 'soort' | 'naam' | 'station' | 'van' | 'tot' | 'toelichting' | 'bron'> & { punt?: XY; kruising?: string; methode?: KruisingMethode; maatregel?: Knelpunt['maatregel']; kuip?: { lengte: number; breedte: number } };
 
 export function detecteerKnelpunten(
   traceRD: XY[], invoer: TraceInvoer, methodes: Record<string, KruisingMethode>, data: Brondata, wegvakken: Wegvak[],
-  vorige: Knelpunt[] = [], nieuweId: () => string = () => crypto.randomUUID(),
+  vorige: Knelpunt[] = [], nieuweId: () => string = () => crypto.randomUUID(), regels: Beslisregel[] = [],
 ): Knelpunt[] {
   const lijn = new Lijn(traceRD);
   const L = lijn.lengte;
   const index = new Bronindex(data);
   const ruw: Ruw[] = [];
   const m = (x: number) => Math.round(x);
+  const nl = (x: number) => String(Math.round(x * 10) / 10).replace('.', ',');
 
   // Loop het tracé per meter af: strook onder de hartlijn (voor inritten en de breedte van gekruiste rijbanen).
   const n = Math.max(1, Math.round(L));
@@ -98,9 +101,16 @@ export function detecteerKnelpunten(
       ruw.push({ sleutel, kruising: sleutel, methode, soort: 'wegkruising open', naam: `Kruising ${straat} (open ontgraving)`, station, van, tot, bron: `${BRON_NAAM.nwb}, wegvak ${c[0].w.id}`,
         toelichting: `Het tracé kruist ${straat} over ${m(tot - van)} m in open ontgraving.${schuin}${bij} De gekruiste weg gaat (deels) dicht: fasering in helften of afsluiting met omleiding uitwerken.` });
     } else {
-      const kuip = (soort: 'perskuip' | 'ontvangstkuip', s: number): Ruw => ({ sleutel: `${sleutel}:${soort}`, kruising: sleutel, methode, soort, naam: `${soort === 'perskuip' ? 'Perskuip' : 'Ontvangstkuip'} boring ${straat}`, station: s, van: s - 3, tot: s + 3, bron: `${BRON_NAAM.nwb}, wegvak ${c[0].w.id}`,
-        toelichting: `${soort === 'perskuip' ? 'Perskuip' : 'Ontvangstkuip'} van de boring onder ${straat} (${m(tot - van)} m), ${KUIP_AFSTAND} m uit de kant van de rijbaan.${bij} Opstelruimte voor de boorinstallatie en de aan- en afvoer uitwerken; de plaats van de kuip is een aanname van de app.` });
-      ruw.push(kuip('perskuip', Math.max(0, van - KUIP_AFSTAND)), kuip('ontvangstkuip', Math.min(L, tot + KUIP_AFSTAND)));
+      // De kuip ligt met zijn rand KUIP_AFSTAND uit de kant van de gekruiste rijbaan en strekt zich van de weg af uit.
+      const maten = kuipMaten(invoer);
+      const kuip = (soort: 'perskuip' | 'ontvangstkuip', a: number, b: number): Ruw => {
+        const lengte = soort === 'perskuip' ? maten.perskuipLengte : maten.ontvangstkuipLengte, Naam = soort === 'perskuip' ? 'Perskuip' : 'Ontvangstkuip';
+        return { sleutel: `${sleutel}:${soort}`, kruising: sleutel, methode, soort, naam: `${Naam} boring ${straat}`, station: (a + b) / 2, van: a, tot: b, bron: `${BRON_NAAM.nwb}, wegvak ${c[0].w.id}`,
+          kuip: { lengte, breedte: maten.kuipBreedte },
+          toelichting: `${Naam} van de boring of persing onder ${straat} (${m(tot - van)} m): ${nl(lengte)} x ${nl(maten.kuipBreedte)} m, met de rand ${KUIP_AFSTAND} m uit de kant van de rijbaan van ${straat}; die weg blijft open.${bij} De kuip is een diepe ontgraving en wordt rondom aaneengesloten afgezet met hekken. Opstelruimte voor de boorinstallatie en de aan- en afvoer uitwerken; plaats en maten van de kuip zijn een aanname van de app.` };
+      };
+      const p1 = Math.max(0, van - KUIP_AFSTAND), o0 = Math.min(L, tot + KUIP_AFSTAND);
+      ruw.push(kuip('perskuip', Math.max(0, p1 - maten.perskuipLengte), p1), kuip('ontvangstkuip', o0, Math.min(L, o0 + maten.ontvangstkuipLengte)));
     }
   }
 
@@ -172,22 +182,57 @@ export function detecteerKnelpunten(
     i = j;
   }
 
+  // ---------- Kuipen: dwarsprofiel opnieuw meten met de breedte van de kuip en daarmee de maatregel bepalen ----------
+  function beoordeelKuip(k: { lengte: number; breedte: number }, van: number, tot: number, w: Wegvak | null) {
+    const geen = (reden: string) => ({ kenmerken: null, voorstel: null, handmatig: [reden], tekst: ` ${reden}` });
+    if (!w) return geen('Geen wegvak ter plaatse van de kuip: alleen de afzetting rondom de kuip is getekend.');
+    const ds = [van, (van + tot) / 2, tot].filter((s) => !valtUit(data, 'bgt', s)).map((s) => meetDoorsnede(index, lijn, Math.max(0, Math.min(L, s)), k.breedte));
+    const metRijbaan = ds.filter((d) => d.rijbaan);
+    if (!metRijbaan.length) return geen(`Geen rijbaan gevonden in de BGT ter plaatse van de kuip: de maatregel voor het verkeer is niet bepaald, alleen de afzetting rondom de kuip is getekend.`);
+    const bron = `${BRON_NAAM.bgt}, ${ds.length} doorsneden ter plaatse van de kuip (${nl(k.breedte)} m breed)`;
+    const od = <T,>(waarde: T): Kenmerk<T> => ({ waarde, bron, soort: 'open data' });
+    const r1 = (x: number) => Math.round(x * 10) / 10;
+    const midden = ds[Math.floor(ds.length / 2)];
+    const zelfde = ds.filter((d) => d.positie === midden.positie);
+    const kenmerken: WegvakKenmerken = {
+      ...w.kenmerken,
+      sleufpositie: od(midden.positie),
+      rijbaanBreedte: od(r1(Math.min(...metRijbaan.map((d) => d.rijbaan!.breedte)))),
+      afstandTotRijbaan: od(r1(Math.min(...metRijbaan.map((d) => d.rijbaan!.afstand)))),
+      diepteInRijbaan: od(r1(Math.max(...metRijbaan.map((d) => d.rijbaan!.diepte)))),
+      rijbaanZijde: od(metRijbaan[Math.floor(metRijbaan.length / 2)].rijbaan!.zijde),
+      strookBreedte: od(r1(Math.min(...zelfde.map((d) => d.strook.breedte)))),
+      strookRest: od(r1(Math.min(...zelfde.map((d) => d.strook.rest)))),
+    };
+    const c = classificeer({ van, tot, lijn: [], nwbWegvakken: [], kenmerken, handmatig: [], opmerkingen: [] }, { ...invoer, sleufBreedte: k.breedte }, regels);
+    const waar = kenmerken.diepteInRijbaan.waarde! > 0 ? `${nl(kenmerken.diepteInRijbaan.waarde!)} m in de rijbaan` : `${nl(kenmerken.afstandTotRijbaan.waarde!)} m uit de kant van de rijbaan`;
+    const tekst = c.voorstel
+      ? ` Langs de weg ligt de kuip ${waar}${c.invoer.restRijbaan !== null ? ` (rest rijbaan ${nl(Number(c.invoer.restRijbaan))} m)` : ''}; de afzetting is daarop bepaald.`
+      : ` Langs de weg ligt de kuip ${waar}; daarvoor is geen maatregel gevonden: handmatig beoordelen.`;
+    return { kenmerken, voorstel: c.voorstel, handmatig: c.voorstel ? [] : c.handmatig, tekst };
+  }
+
   // ---------- Opmaken ----------
   ruw.sort((a, b) => a.station - b.station);
   // wegverloop bij elk knelpunt: alleen rijbanen, en alleen als het NWB er is
-  const net = data.nwb.length ? new Wegennet(data.nwb.filter(isAutoweg).map((w) => w.lijn)) : null;
+  const net = data.nwb.length ? new Wegennet(data.nwb.filter(isAutoweg).map((w) => ({ lijn: w.lijn, naam: w.straat || undefined }))) : null;
   return ruw.map((r): Knelpunt => {
     const oud = vorige.find((v) => v.sleutel === r.sleutel);
     const sw = Math.max(0, Math.min(L - 0.01, r.station));
     const w = wegvakken.find((x) => sw >= x.van && sw <= x.tot) ?? null;
     const van = Math.max(0, r.van), tot = Math.min(L, r.tot);
-    const stuk = deelLijn(lijn.pts, Math.max(0, van - MARGE_TEKENING), Math.min(L, tot + MARGE_TEKENING));
+    // een kuip is zelf het werkvak; bij de andere knelpunten komt er ruimte voor en na op de tekening
+    const marge = r.kuip ? 0 : MARGE_TEKENING;
+    const stuk = deelLijn(lijn.pts, Math.max(0, van - marge), Math.min(L, tot + marge));
+    const kuip = r.kuip ? beoordeelKuip(r.kuip, van, tot, w) : undefined;
+    const voorstel = kuip ? kuip.voorstel : r.maatregel ?? null;
     return {
       id: oud?.id ?? nieuweId(), sleutel: r.sleutel, soort: r.soort, naam: r.naam, station: r.station, van, tot,
       positie: naarWGS(r.punt ?? lijn.punt(r.station)) as LngLat, wegvakId: w?.id ?? null, wegbeheerder: w?.kenmerken.wegbeheerder.waarde?.naam ?? 'onbekend',
-      toelichting: r.toelichting, bron: r.bron, kruising: r.kruising, methode: r.methode, werkvak: stuk.map(naarWGS) as LngLat[],
+      toelichting: r.toelichting + (kuip?.tekst ?? ''), bron: r.bron, kruising: r.kruising, methode: r.methode, werkvak: stuk.map(naarWGS) as LngLat[],
       aanloop: net?.aanloop(stuk.map(naarWGS) as LngLat[], BRON_NAAM.nwb),
-      maatregel: oud?.aangepast ? oud.maatregel : r.maatregel ?? null, symbolen: oud?.symbolen ?? [],
+      ...(kuip ? { kuip: { ...r.kuip!, kenmerken: kuip.kenmerken, handmatig: kuip.handmatig } } : {}),
+      maatregel: oud?.aangepast ? oud.maatregel : voorstel, symbolen: oud?.symbolen ?? [],
       omleiding: oud?.omleiding, omleidingLijn: oud?.omleidingLijn, aangepast: oud?.aangepast,
     };
   });

@@ -54,7 +54,7 @@ export function maatvoering(werkvak: LngLat[], symbolen: Symbool[], aanloop?: Aa
   if (werkvak.length < 2) return [];
   const { lijn, begin, eind } = meetlijn(werkvak, aanloop);
   const stations = symbolen
-    .filter((s) => (s.type === 'bord' && !NIET_METEN.has(s.code ?? '')) || s.type === 'verkeerslicht' || s.type === 'verkeersregelaar')
+    .filter((s) => s.zijweg === undefined && ((s.type === 'bord' && !NIET_METEN.has(s.code ?? '')) || s.type === 'verkeerslicht' || s.type === 'verkeersregelaar'))
     .map((s) => naarRD(s.positie))
     .map((p) => ({ p, s: stationOp(lijn, p) }))
     .filter(({ p, s }) => { const q = lijn.punt(s); return Math.hypot(p[0] - q[0], p[1] - q[1]) <= NAAST_DE_WEG; })

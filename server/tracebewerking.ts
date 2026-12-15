@@ -76,7 +76,7 @@ export function registreerBewerking(app: FastifyInstance) {
     const d = brondata.van(t.id, lijnSleutel(t));
     const wv = groepeer(wegvakken.van(t.id));
     wegvakken.vervang(t.id, wv);
-    const kp = d ? detecteerKnelpunten(t.lijn.map(naarRD), t.invoer, t.methodes, d, wv, knelpunten.van(t.id)) : knelpunten.van(t.id);
+    const kp = d ? detecteerKnelpunten(t.lijn.map(naarRD), t.invoer, t.methodes, d, wv, knelpunten.van(t.id), undefined, ((t.beslistabelVersie ? beslistabel.versie(t.beslistabelVersie) : undefined) ?? beslistabel.laatste())?.regels ?? []) : knelpunten.van(t.id);
     knelpunten.vervang(t.id, kp);
     fasen.vervang(t.id, faseer(t.verwerking?.lengte ?? 0, t.invoer, wv, kp));
   }

@@ -80,6 +80,22 @@ async function metLimiet<T>(taken: (() => Promise<T>)[], tegelijk = 6): Promise<
   return uit;
 }
 
+const tekst = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
+function nwbUitFeature(f: Feature): NwbWegvak[] {
+  const p = f.properties;
+  const l = lijnen(f.geometry).flat();
+  return l.length < 2 ? [] : [{
+    id: Number(p.wvk_id), lijn: l, straat: tekst(p.stt_naam), gemeente: tekst(p.gme_naam), beheerderSoort: (tekst(p.wegbehsrt) || 'onbekend') as Wegbeheerdersoort,
+    beheerderNaam: tekst(p.wegbehnaam), bst: tekst(p.bst_code), frc: tekst(p.frc), jteBegin: Number(p.jte_id_beg), jteEind: Number(p.jte_id_end),
+  }];
+}
+/** Alle NWB-wegvakken binnen een rechthoek (RD), bijvoorbeeld om een route langs de weg te zoeken. */
+export async function haalNwb(b: Bbox): Promise<NwbWegvak[]> {
+  const uit = new Map<number, NwbWegvak>();
+  for (const f of await ogc(PDOK_NWB, 'wegvakken', b)) for (const w of nwbUitFeature(f)) uit.set(w.id, w);
+  return [...uit.values()];
+}
+
 /** Voert een Overpass-query uit en geeft de elementen terug (in de server: de bestaande proxy /api/osm). */
 export type OsmVraag = (query: string) => Promise<{ type?: string; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] }[]>;
 
@@ -119,14 +135,7 @@ export async function haalBrondata(traceRD: XY[], osm: OsmVraag, voortgang: (tek
   const wkdSleutel = (k: WkdKenmerk<unknown>) => `${k.wvk}|${k.lijn[0]}|${k.lijn[k.lijn.length - 1]}|${k.waarde}`;
 
   [data.nwb, data.bgt, data.snelheden, data.kommen, data.wegcategorie, data.pois] = await Promise.all([
-    perStuk<NwbWegvak>('nwb', MARGE.nwb, (b) => ogc(PDOK_NWB, 'wegvakken', b), (f) => {
-      const p = f.properties;
-      const l = lijnen(f.geometry).flat();
-      return l.length < 2 ? [] : [{
-        id: Number(p.wvk_id), lijn: l, straat: str(p.stt_naam), gemeente: str(p.gme_naam), beheerderSoort: (str(p.wegbehsrt) || 'onbekend') as Wegbeheerdersoort,
-        beheerderNaam: str(p.wegbehnaam), bst: str(p.bst_code), frc: str(p.frc), jteBegin: Number(p.jte_id_beg), jteEind: Number(p.jte_id_end),
-      }];
-    }, (w) => String(w.id)),
+    perStuk<NwbWegvak>('nwb', MARGE.nwb, (b) => ogc(PDOK_NWB, 'wegvakken', b), nwbUitFeature, (w) => String(w.id)),
     perStuk<BgtVlak>('bgt', MARGE.bgt, async (b) => {
       const [wd, owd] = await Promise.all([ogc(PDOK_BGT, 'wegdeel', b), ogc(PDOK_BGT, 'ondersteunendwegdeel', b)]);
       return [...wd.map((f) => ({ ...f, properties: { ...f.properties, _c: 'wegdeel' } })), ...owd.map((f) => ({ ...f, properties: { ...f.properties, _c: 'ondersteunendwegdeel' } }))];

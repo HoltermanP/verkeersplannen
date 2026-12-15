@@ -4,6 +4,7 @@ import { standaardBeslistabel } from '../src/core/trace/beslistabel';
 import { maakWegvakken } from '../src/core/trace/classificatie';
 import { detecteerKnelpunten, kruisingenVan } from '../src/core/trace/knelpunten';
 import { segmenteer } from '../src/core/trace/segmentatie';
+import { knelpuntSymbolen } from '../src/core/trace/tekening';
 import { standaardInvoer, type KruisingMethode, type TraceInvoer } from '../src/core/trace/types';
 import type { Brondata } from '../src/core/trace/brondata';
 import { hattemBrondata, hattemTrace, lijnX, rechteWeg, vlak, wegvak, X0, Y0 } from './trace-hulp';
@@ -14,7 +15,7 @@ const id = () => `k${++teller}`;
 function knelpunten(trace: XY[], d: Brondata, invoer: Partial<TraceInvoer> = {}, methodes: Record<string, KruisingMethode> = {}) {
   const inv = { ...standaardInvoer('2027-01-11'), ...invoer };
   const wv = maakWegvakken(segmenteer(trace, inv.sleufBreedte, 'rechts', d).wegvakken, inv, regels, [], id);
-  return { wv, kp: detecteerKnelpunten(trace, inv, methodes, d, wv, [], id) };
+  return { wv, inv, kp: detecteerKnelpunten(trace, inv, methodes, d, wv, [], id, regels) };
 }
 /** Rechte weg met een zijstraat naar het zuiden op x=500 (rijbaan 6 m breed), die de sleuf in de berm kruist. */
 function metZijstraat(): { d: Brondata; sleutel: string } {
@@ -49,6 +50,48 @@ describe('knelpuntdetectie met vaste geometrie', () => {
     expect(kruisingenVan(kp)).toEqual([{ sleutel, naam: 'Zijstraat', methode: 'boring', station: kp[0].station }]);
     // standaardmethode uit de projectgegevens geldt als er niets per kruising is gekozen
     expect(knelpunten(lijnX(0, 1000, -5), d, { standaardMethode: 'boring' }).kp.map((k) => k.soort)).toEqual(['perskuip', 'ontvangstkuip']);
+  });
+
+  it('zet een kuip in de berm rondom af met hekken en beoordeelt hem met de maten van de kuip', () => {
+    // berm van 6 m naast de rijbaan, sleuf op 5 m van de as: kuip van 2 m breed ligt 1 m uit de rijbaankant
+    const { d, sleutel } = metZijstraat();
+    d.bgt.push(vlak('berm', 0, 497, -9, -5), vlak('berm', 503, 1000, -9, -5));
+    const { kp, wv, inv } = knelpunten(lijnX(0, 1000, -5), d, {}, { [sleutel]: 'boring' });
+    const [pers, ontvangst] = kp;
+    // perskuip 4 m lang met de rand 3 m uit de kant van de gekruiste rijbaan (x = 497); alleen de kuip is het werkvak
+    expect(pers.tot).toBeCloseTo(494, 0);
+    expect(pers.van).toBeCloseTo(490, 0);
+    expect(ontvangst.van).toBeGreaterThanOrEqual(505); // de rijbaankant wordt per meter gemeten
+    expect(ontvangst.van).toBeLessThanOrEqual(506);
+    expect(ontvangst.tot - ontvangst.van).toBeCloseTo(2.5, 5);
+    expect(pers.kuip).toMatchObject({ lengte: 4, breedte: 2, handmatig: [] });
+    expect(pers.kuip!.kenmerken!.afstandTotRijbaan.waarde).toBeCloseTo(1, 1);
+    // 1 m tot de rijbaan is minder dan de veiligheidsruimte (1,35 m): de kuip vraagt een maatregel op de rijbaan, de sleuf (1,7 m) niet
+    expect(wv[0].classificatie.voorstel?.auto).toBe('A0');
+    expect(pers.maatregel?.auto).toBe('A1');
+    expect(pers.toelichting).toContain('rondom aaneengesloten afgezet');
+    const sym = knelpuntSymbolen(pers, wv.find((w) => w.id === pers.wegvakId), inv, pers.maatregel);
+    const hekken = sym.filter((s) => s.type === 'afzethek');
+    expect(hekken).toHaveLength(6); // 2 x 2 langs de lange zijden, 1 per kopse kant
+    expect(hekken.every((s) => s.label?.includes('rondom de kuip'))).toBe(true);
+    expect(sym.some((s) => s.type === 'baken')).toBe(true); // geleiding langs de rijbaan
+    expect(sym.some((s) => s.type === 'bord' && s.code === 'J16')).toBe(true);
+    // andere kuipmaten uit de projectgegevens
+    const groot = knelpunten(lijnX(0, 1000, -5), d, { perskuipLengte: 8, kuipBreedte: 3 }, { [sleutel]: 'boring' }).kp[0];
+    expect(groot.tot - groot.van).toBeCloseTo(8, 0);
+    expect(groot.kuip!.breedte).toBe(3);
+  });
+
+  it('tekent alleen de hekken rondom de kuip als er geen dwarsprofiel van de weg is', () => {
+    const { d, sleutel } = metZijstraat();
+    d.bgt = d.bgt.filter((v) => v.functie !== 'rijbaan lokale weg' || v.ringen[0][0][0] === X0 + 497); // alleen de zijstraat houdt zijn rijbaan
+    const { kp, wv, inv } = knelpunten(lijnX(0, 1000, -30), d, {}, { [sleutel]: 'boring' });
+    const pers = kp.find((k) => k.soort === 'perskuip')!;
+    expect(pers.maatregel).toBeNull();
+    expect(pers.kuip!.handmatig.length).toBe(1);
+    const sym = knelpuntSymbolen(pers, wv.find((w) => w.id === pers.wegvakId), inv, pers.maatregel);
+    expect(sym.length).toBe(6);
+    expect(sym.every((s) => s.type === 'afzethek')).toBe(true);
   });
 
   it('vindt een rotonde waar het tracé langs loopt', () => {

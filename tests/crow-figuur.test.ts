@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOGUS, legeIntake, naarRD, naarWGS, PLANEISEN, voorbeeldfiguur, voorbeeldfiguren, werkFaseUit, type Fase, type Symbool } from '../src/core';
+import { aanloopMeldingen, CATALOGUS, legeIntake, maatvoering, Wegennet, naarRD, naarWGS, PLANEISEN, voorbeeldfiguur, voorbeeldfiguren, werkFaseUit, type Fase, type Symbool } from '../src/core';
 import { standaardBeslistabel } from '../src/core/trace/beslistabel';
 import { toetsTraceEisen, traceToelichting } from '../src/core/trace/toelichting';
 import { standaardInvoer, type BeslistabelVersie, type Trace } from '../src/core/trace/types';
@@ -82,6 +82,57 @@ describe('logische plaats van borden', () => {
     const j16 = kort.uitwerking.symbolen.find((s) => s.code === 'J16' && station(kort, s) < 0)!;
     expect(j16.tekst).toBe('30 m');
     expect(j16.label).toContain('per tak plaatsen');
+  });
+
+  describe('kruising en zijweg bij het werkvak', () => {
+    // werkvak op x = 0..40. De weg eindigt 30 m ervoor op een T-kruising (Noordweg, en Zuidweg met eenrichtingsverkeer van de
+    // kruising af); 40 m na het werkvak komt de Zijstraat op de weg uit.
+    const X = 150000, Y = 460000;
+    const net = new Wegennet([
+      { lijn: [[X - 30, Y], [X, Y], [X + 80, Y], [X + 500, Y]], naam: 'Voorbeeldstraat' },
+      { lijn: [[X - 30, Y], [X - 30, Y + 400]], naam: 'Noordweg' },
+      { lijn: [[X - 30, Y], [X - 30, Y - 400]], naam: 'Zuidweg', richting: 'H' },
+      { lijn: [[X + 80, Y], [X + 80, Y + 300]], naam: 'Zijstraat' },
+    ]);
+    const metNet = (id: string) => opnieuw(id, 50, (f) => ({ ...f, aanloop: net.aanloop(f.werkvak, 'test') }));
+    const plek = (s: Symbool) => naarRD(s.positie).map((v, i) => Math.round(v - [X, Y][i]));
+
+    it('vindt de takken van de kruising en de zijweg, zonder de weg waar niemand vandaan mag komen', () => {
+      const a = metNet('A1').uitwerking.fase.aanloop!;
+      expect(a.voor.einde).toBe('kruispunt');
+      expect(a.voor.takken!.map((t) => [t.naam, t.eind, t.op])).toEqual([['Noordweg', true, 30]]);
+      expect(a.na.takken!.map((t) => [t.naam, t.eind, t.op])).toEqual([['Zijstraat', false, 40]]);
+      expect(aanloopMeldingen(metNet('A1').uitwerking.fase.werkvak, a).join(' ')).toContain('op de toeleidende wegen');
+    });
+    it('zet de borden die niet meer vóór de kruising passen op de tak, op de resterende afstand en rechts van de weg', () => {
+      const u = metNet('A1').uitwerking;
+      const opTak = u.symbolen.filter((s) => s.zijweg === 'Noordweg');
+      // voorwaarschuwing 100 m: 30 m op de weg, dus 70 m de tak op; snelheidsbord op 66 m, J17 op 33 m
+      expect(opTak.map((s) => [s.code, ...plek(s)])).toEqual([['J16', -33, 70], ['A1', -33, 36], ['J17', -33, 5]]);
+      expect(opTak[0].tekst).toBe('100 m');
+      expect(opTak[0].label).toContain('op tak Noordweg');
+      // aan die kant staat er op de weg zelf geen voorwaarschuwing meer, en niets op de eenrichtingsweg
+      expect(u.symbolen.filter((s) => s.code === 'J16' && s.zijweg === undefined && plek(s)[0] < 0)).toHaveLength(0);
+      expect(u.symbolen.some((s) => s.zijweg === 'Zuidweg')).toBe(false);
+    });
+    it('geeft een zijweg tussen voorwaarschuwing en werkvak een eigen J16 met de afstand tot het werk', () => {
+      const u = metNet('A1').uitwerking;
+      const zij = u.symbolen.filter((s) => s.zijweg === 'Zijstraat');
+      expect(zij.map((s) => [s.code, s.tekst, ...plek(s)])).toEqual([['J16', '60 m', 77, 15]]);
+    });
+    it('zet bij verkeerslichten een licht op de tak als de kruising binnen de invoeging ligt, en houdt de zijwegen buiten de maatketting', () => {
+      const dicht = new Wegennet([
+        { lijn: [[X - 15, Y], [X, Y], [X + 500, Y]], naam: 'Voorbeeldstraat' },
+        { lijn: [[X - 15, Y], [X - 15, Y + 400]], naam: 'Noordweg' },
+        { lijn: [[X - 15, Y], [X - 15, Y - 400]], naam: 'Zuidweg' },
+      ]);
+      const u = opnieuw('A3', 50, (f) => ({ ...f, aanloop: dicht.aanloop(f.werkvak, 'test') })).uitwerking;
+      const lichten = u.symbolen.filter((s) => s.type === 'verkeerslicht');
+      expect(lichten.filter((s) => s.zijweg !== undefined).map((s) => s.zijweg).sort()).toEqual(['Noordweg', 'Zuidweg']);
+      expect(lichten).toHaveLength(3);
+      const maten = maatvoering(u.fase.werkvak, u.symbolen, u.fase.aanloop);
+      expect(maten.find((m) => m.soort === 'totaal')!.meter).toBeLessThan(40 + 15 + 110);
+    });
   });
 });
 

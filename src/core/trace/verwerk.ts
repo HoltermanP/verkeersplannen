@@ -25,7 +25,7 @@ export function verwerkTrace(trace: Trace, data: Brondata, tabel: BeslistabelVer
   const rd = trace.lijn.map(naarRD);
   const seg = segmenteer(rd, trace.invoer.sleufBreedte, trace.invoer.zijde, data);
   const wegvakken = maakWegvakken(seg.wegvakken, trace.invoer, tabel.regels, vorige.wegvakken, nieuweId);
-  const knelpunten = detecteerKnelpunten(rd, trace.invoer, trace.methodes, data, wegvakken, vorige.knelpunten, nieuweId);
+  const knelpunten = detecteerKnelpunten(rd, trace.invoer, trace.methodes, data, wegvakken, vorige.knelpunten, nieuweId, tabel.regels);
   const fasen = faseer(seg.lengte, trace.invoer, wegvakken, knelpunten);
   const m = (x: number) => Math.round(x);
   const meldingen: Bronmelding[] = data.uitval.map((u) => ({
