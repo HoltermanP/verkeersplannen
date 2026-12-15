@@ -32,7 +32,13 @@ function tekstbord(s: number, tekst: string, vulling: string, rand: string, inkt
 function bordBasis(s: number, code: string | undefined, label: string | undefined, inhoud: BordInhoud): { inner: string; w: number; h: number } {
   const b = code ? BORDEN[code] : undefined;
   let tekst = b?.tekst ?? code ?? '?';
-  if (code === 'A1' && label) tekst = label.match(/(\d+)\s*km/)?.[1] ?? tekst;
+  if ((code === 'A1' || code === 'A2') && label) tekst = label.match(/(\d+)\s*km/)?.[1] ?? tekst;
+  if (code === 'A2') {
+    // einde maximumsnelheid: wit bord, grijs getal, schuine strepen
+    const c = s / 2, r = s / 2 - 2, k = r * 0.62;
+    return { w: s, h: s, inner: `<circle cx="${c}" cy="${c}" r="${r}" fill="#fff" stroke="#111" stroke-width="1.2"/><text x="${c}" y="${c + s * 0.13}" font-size="${s * 0.36}" font-family="Arial" font-weight="bold" fill="#8a8a8a" text-anchor="middle">${esc(tekst)}</text>`
+      + [-0.14, 0, 0.14].map((v) => `<line x1="${c - k + v * s}" y1="${c + k + v * s}" x2="${c + k + v * s}" y2="${c - k + v * s}" stroke="#111" stroke-width="${s * 0.035}"/>`).join('') };
+  }
   const ft = tekst.length > 4 ? 5 : tekst.length > 2 ? 8 : 11;
   if (code === 'WIU-ROUTE') {
     const hoek = inhoud.pijl === 'links' ? -90 : inhoud.pijl === 'rechts' ? 90 : 0;
@@ -126,7 +132,7 @@ const cache = new Map<string, Promise<{ data: string; w: number; h: number }>>()
 
 /** SVG naar PNG (data-URL) voor de PDF. */
 export function symboolPng(type: SymboolType, code?: string, label?: string, inhoud: BordInhoud = {}): Promise<{ data: string; w: number; h: number }> {
-  const key = `${type}|${code ?? ''}|${type === 'bord' && code === 'A1' ? label : ''}|${type === 'tekst' ? label : ''}|${inhoud.tekst ?? ''}|${inhoud.nummer ?? ''}|${inhoud.pijl ?? ''}`;
+  const key = `${type}|${code ?? ''}|${type === 'bord' && (code === 'A1' || code === 'A2') ? label : ''}|${type === 'tekst' ? label : ''}|${inhoud.tekst ?? ''}|${inhoud.nummer ?? ''}|${inhoud.pijl ?? ''}`;
   if (!cache.has(key)) {
     cache.set(key, new Promise((resolve, reject) => {
       const svg = symboolSvg(type, code, label, 28, inhoud);

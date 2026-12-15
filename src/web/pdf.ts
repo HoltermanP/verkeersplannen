@@ -379,7 +379,7 @@ export async function legenda(doc: jsPDF, symbolen: Symbool[], x: number, y: num
     const png = await symboolPng(s.type, s.code, s.label, s.code === 'WIU-ROUTE' ? { nummer: s.nummer, pijl: 'rechtdoor' } : {});
     const h = 4, w = Math.min(8, (h * png.w) / png.h);
     doc.addImage(png.data, 'PNG', x, y - 0.5, w, (w * png.h) / png.w);
-    const naam = s.type === 'bord' && s.code === 'A1' && s.label ? s.label : symboolOmschrijving(s.type, s.code);
+    const naam = s.type === 'bord' && (s.code === 'A1' || s.code === 'A2') && s.label ? s.label : symboolOmschrijving(s.type, s.code);
     const t = doc.splitTextToSize(`${aantallen.get(k)}x ${naam}${s.nummer && s.code?.startsWith('WIU-') ? `, route ${s.nummer}` : ''}`, breedte - 10);
     doc.text(t, x + 10, y + 2.3);
     y += Math.max(5, t.length * 3.2);

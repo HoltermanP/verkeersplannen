@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOGUS, naarRD, naarWGS, PLANEISEN, voorbeeldfiguur, voorbeeldfiguren } from '../src/core';
+import { CATALOGUS, legeIntake, naarRD, naarWGS, PLANEISEN, voorbeeldfiguur, voorbeeldfiguren, werkFaseUit, type Fase, type Symbool } from '../src/core';
 import { standaardBeslistabel } from '../src/core/trace/beslistabel';
 import { toetsTraceEisen, traceToelichting } from '../src/core/trace/toelichting';
 import { standaardInvoer, type BeslistabelVersie, type Trace } from '../src/core/trace/types';
@@ -37,6 +37,51 @@ describe('voorbeeldfiguren per maatregel', () => {
     const barriers = f.uitwerking.symbolen.filter((s) => s.type === 'barrier').map((s) => naarRD(s.positie)[1] - y0);
     expect(barriers.length).toBeGreaterThan(5);
     expect(Math.max(...barriers)).toBeLessThanOrEqual(f.randen.werkzijde + 0.01);
+  });
+});
+
+describe('logische plaats van borden', () => {
+  /** Station langs het werkvak (m vanaf het begin) per symbool. */
+  const station = (f: { uitwerking: { fase: Fase } }, s: Symbool) => Math.round(naarRD(s.positie)[0] - naarRD(f.uitwerking.fase.werkvak[0])[0]);
+  const opnieuw = (id: string, snelheid: number, wijzig: (f: Fase) => Fase) => {
+    const v = voorbeeldfiguur(id, snelheid)!;
+    const u = v.uitwerking;
+    const fase = wijzig({ ...u.fase, symbolen: [] });
+    const intake = { ...legeIntake(), positie: fase.positie, werkvakBreedte: fase.werkvakBreedte, werkvakLengte: 40, zijde: 'rechts' as const, werktijden: 'dag' as const };
+    return { uitwerking: werkFaseUit(fase, intake, u.omgeving, null, u.profiel) };
+  };
+
+  it('zet voorrangsborden en verkeerslichten vóór de invoeging en aan de overzijde vlak voor het werkvak', () => {
+    for (const id of ['A2', 'A3']) {
+      const f = voorbeeldfiguur(id, 50)!; // invoeging 20 m, werkvak 0-40 m
+      const wacht = f.uitwerking.symbolen.filter((s) => s.type === 'verkeerslicht' || s.code === 'F5' || s.code === 'F6').map((s) => station(f, s)).sort((a, b) => a - b);
+      expect(wacht, id).toEqual([-22, 52]);
+    }
+  });
+  it('beëindigt de snelheidsbeperking voorbij het werkvak, voor beide richtingen', () => {
+    const f = voorbeeldfiguur('A1', 50)!;
+    expect(f.uitwerking.symbolen.filter((s) => s.code === 'A1')).toHaveLength(2);
+    expect(f.uitwerking.symbolen.filter((s) => s.code === 'A2').map((s) => station(f, s)).sort((a, b) => a - b)).toEqual([-30, 70]);
+  });
+  it('zet het inrijverbod bij de richting die wordt omgeleid', () => {
+    const heen = voorbeeldfiguur('A5', 50)!;
+    expect(heen.uitwerking.symbolen.filter((s) => s.code === 'C2').map((s) => station(heen, s))).toEqual([-22]);
+    const terug = opnieuw('A5', 50, (f) => ({ ...f, omleidingRichting: 'terug' }));
+    expect(terug.uitwerking.symbolen.filter((s) => s.code === 'C2').map((s) => station(terug, s))).toEqual([52]);
+  });
+  it('houdt de volgorde van de borden aan als de weg binnen de voorwaarschuwingsafstand ophoudt', () => {
+    // de weg begint 31 m vóór het werkvak op een kruising; de voorwaarschuwing hoort op 100 m
+    const kort = opnieuw('A1', 50, (f) => {
+      const [x, y] = naarRD(f.werkvak[0]);
+      return { ...f, aanloop: { ...f.aanloop!, voor: { lijn: [f.werkvak[0], naarWGS([x - 31, y])], einde: 'kruispunt', zijwegen: 0 } } };
+    });
+    const voor = (code: string) => kort.uitwerking.symbolen.filter((s) => s.code === code).map((s) => station(kort, s)).filter((s) => s < 0 && s > -40);
+    expect(voor('J16')).toEqual([-30]);
+    expect(voor('A1')).toEqual([-20]);
+    expect(voor('J17')).toEqual([-10]);
+    const j16 = kort.uitwerking.symbolen.find((s) => s.code === 'J16' && station(kort, s) < 0)!;
+    expect(j16.tekst).toBe('30 m');
+    expect(j16.label).toContain('per tak plaatsen');
   });
 });
 

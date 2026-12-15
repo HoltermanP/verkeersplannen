@@ -17,6 +17,7 @@ export const BORDEN: Record<string, BordDefinitie> = {
   J16: { code: 'J16', naam: 'Werk in uitvoering', vorm: 'driehoek', tekst: 'WIU', rvv: true },
   J17: { code: 'J17', naam: 'Rijbaanversmalling', vorm: 'driehoek', tekst: ')(', rvv: true },
   A1: { code: 'A1', naam: 'Maximumsnelheid', vorm: 'rond', tekst: '30', rvv: true },
+  A2: { code: 'A2', naam: 'Einde maximumsnelheid', vorm: 'rond', tekst: '30', rvv: true },
   C1: { code: 'C1', naam: 'Gesloten voor voertuigen in beide richtingen', vorm: 'rond', tekst: '', rvv: true },
   C2: { code: 'C2', naam: 'Gesloten voor voertuigen in deze richting (inrijverbod)', vorm: 'rond', tekst: '—', rvv: true },
   F5: { code: 'F5', naam: 'Voorrang verlenen aan tegemoetkomend verkeer', vorm: 'rond', tekst: '⇅', rvv: true },
