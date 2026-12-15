@@ -1,6 +1,7 @@
 // Offerte voor het opstellen van het tracéplan en een kostenadvies voor de uitvoering van de verkeersmaatregelen.
 // De uitvoeringskosten volgen uit de fasering: per week het materiaal van het voortschrijdende werkvak en van de
-// knelpunten die in die week vallen, de huurdagen, het plaatsen en verplaatsen en de inzet van verkeersregelaars.
+// knelpunten die in die week vallen, de huurdagen, het plaatsen en verplaatsen, de inzet van verkeersregelaars en de
+// eenmalige kosten: opstart van het project, aan- en afvoer van materiaal en het plaatsen van verkeerslichten.
 // Prijzen komen van de pagina Tarieven; ontbreekt een prijs, dan rekent de app met een richtprijs (aanname).
 
 import { dagenTussen, plusDagen } from '../kalender';
@@ -17,6 +18,9 @@ import { geldendType, type Knelpunt, type Prijsinstelling, type Wegvak } from '.
 
 export const POST_PLAATSEN = 'Plaatsen en verwijderen afzetting (per locatie)';
 export const POST_VERPLAATSEN = 'Verplaatsen voortschrijdend werkvak (per werkdag)';
+export const POST_OPSTART = 'Opstartkosten project (eenmalig)';
+export const POST_TRANSPORT = 'Aan- en afvoer materiaal (per rit)';
+export const POST_LICHT_PLAATSEN = 'Plaatsen en afstellen verkeerslichtinstallatie (per plaatsing)';
 const REGELAAR = 'Inzet verkeersregelaars (per dienst)';
 const LICHTSET = 'Verkeerslichtinstallatie (set, incl. accu/voeding en programmering)';
 
@@ -41,9 +45,12 @@ export const UITVOERING_RICHTPRIJZEN: Record<string, number> = {
   [REGELAAR]: 520,
   [POST_PLAATSEN]: 350,
   [POST_VERPLAATSEN]: 95,
+  [POST_OPSTART]: 250,
+  [POST_TRANSPORT]: 110,
+  [POST_LICHT_PLAATSEN]: 250,
 };
 /** Prijsgroepen van het tracéplan die op de pagina Tarieven in te vullen zijn. */
-export const UITVOERING_PRIJSGROEPEN = [POST_PLAATSEN, POST_VERPLAATSEN];
+export const UITVOERING_PRIJSGROEPEN = [POST_OPSTART, POST_TRANSPORT, POST_PLAATSEN, POST_VERPLAATSEN, POST_LICHT_PLAATSEN];
 
 export interface UitvoeringsRegel {
   fase: string;
@@ -105,7 +112,9 @@ export function uitvoeringskosten(plan: Traceplan, prijzen: Materiaalprijzen = {
   const types = principetypes(wegvakken, trace.invoer, trace.lijn);
   const dagen = trace.verwerking ? dagplanning(trace.verwerking.lengte, trace.invoer, knelpunten) : [];
   const perFase: Uitvoeringskosten['perFase'] = [];
-  let eersteSet = true;
+  let eersteSet = true, eersteLicht = true, gestart = false;
+  const arbeid = (fase: string, omschrijving: string, aantal: number, eenheid: string) => voeg(fase, 'Arbeid', { omschrijving, aantal, eenheid }, null);
+  const heeftLicht = (ms: Iterable<MateriaalRegel>) => [...ms].some((m) => m.omschrijving === LICHTSET);
 
   for (const f of fasen) {
     const naam = `Fase ${f.nummer} (week ${f.week.slice(6)})`;
@@ -125,20 +134,29 @@ export function uitvoeringskosten(plan: Traceplan, prijzen: Materiaalprijzen = {
     for (const m of set.values()) voeg(naam, 'Voortschrijdend werkvak', m, m.eenheid === 'dienst' ? null : kalenderdagen);
     if (set.size) {
       voeg(naam, 'Arbeid', { omschrijving: POST_VERPLAATSEN, aantal: f.werkdagen, eenheid: 'dag' }, null);
-      if (eersteSet) { voeg(naam, 'Arbeid', { omschrijving: POST_PLAATSEN, aantal: 1, eenheid: 'keer' }, null); eersteSet = false; }
+      // de set van het werkvak komt één keer en gaat aan het eind weer weg
+      if (eersteSet) { arbeid(naam, POST_PLAATSEN, 1, 'keer'); arbeid(naam, POST_TRANSPORT, 2, 'rit'); eersteSet = false; }
+      if (eersteLicht && heeftLicht(set.values())) { arbeid(naam, POST_LICHT_PLAATSEN, 1, 'keer'); eersteLicht = false; }
     }
 
     // Knelpunten in deze week met een eigen afzetting (kruising, kuip, afsluiting of een handmatig aangepaste tekening), zolang het
     // werk ter plaatse is (minstens één dag). Bij de andere knelpunten (bushalte, school, kruispunt, rotonde, inrit) staat het
     // voortschrijdende werkvak, dat hierboven al is geteld.
+    let eigenAfzetting = false;
     for (const k of knelpunten.filter((x) => f.knelpunten.includes(x.id) && (EIGEN_AFZETTING.has(x.soort) || x.aangepast))) {
       const sym = knelpuntTekening(k, wegvakken, plan);
       if (!sym.length) continue;
       const werkdagen = Math.max(1, dagen.filter((d) => d.tot > k.van && d.van < k.tot).length);
       const huur = Math.min(kalenderdagen, werkdagen);
-      for (const m of staat(sym, k.werkvak, werkdagen)) voeg(naam, 'Knelpunten', m, m.eenheid === 'dienst' ? null : huur);
-      voeg(naam, 'Arbeid', { omschrijving: POST_PLAATSEN, aantal: 1, eenheid: 'keer' }, null);
+      const materiaal = staat(sym, k.werkvak, werkdagen);
+      for (const m of materiaal) voeg(naam, 'Knelpunten', m, m.eenheid === 'dienst' ? null : huur);
+      arbeid(naam, POST_PLAATSEN, 1, 'keer');
+      if (heeftLicht(materiaal)) arbeid(naam, POST_LICHT_PLAATSEN, 1, 'keer');
+      eigenAfzetting = true;
     }
+    // het extra materiaal voor de knelpunten van deze week komt in één rit en gaat in één rit terug
+    if (eigenAfzetting) arbeid(naam, POST_TRANSPORT, 2, 'rit');
+    if (!gestart && regels.some((r) => r.fase === naam)) { arbeid(naam, POST_OPSTART, 1, 'keer'); gestart = true; }
     perFase.push({ fase: naam, periode: `${f.van} t/m ${f.tot}`, kosten: cent(regels.filter((r) => r.fase === naam).reduce((s, r) => s + r.kosten, 0)) });
   }
 
@@ -152,6 +170,7 @@ export function uitvoeringskosten(plan: Traceplan, prijzen: Materiaalprijzen = {
       'Kosten van de tijdelijke verkeersmaatregelen, exclusief btw; het graafwerk zelf zit er niet in.',
       'Huur per kalenderdag van de week waarin het werk daar is; het voortschrijdende werkvak telt als één set die elke werkdag wordt verplaatst.',
       'Wegkruisingen in open ontgraving, pers- en ontvangstkuipen, afsluitingen en handmatig aangepaste knelpunten hebben een eigen afzetting voor de dagen dat het werk daar is, met één keer plaatsen en verwijderen. Bij bushaltes, scholen, kruispunten, rotondes en inritten staat het voortschrijdende werkvak.',
+      'Eenmalige kosten: opstart van het project (werkvoorbereiding, laden, instructie), aan- en afvoer van de set van het werkvak (twee ritten) en per week met knelpuntafzettingen twee ritten extra, en het plaatsen en afstellen van een verkeerslichtinstallatie per plaatsing. Een minimale huurtermijn en een opslag voor schade of vermissing zijn niet gerekend.',
       'Omleidingsborden tellen alleen mee waar de omleidingsroute al is bepaald.',
       'Wegvakken en knelpunten die nog op handmatig beoordelen staan hebben geen maatregel en dus geen kosten: het bedrag is dan een ondergrens.',
     ],

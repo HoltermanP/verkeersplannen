@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { naarWGS } from '../src/core/geo';
 import { standaardBeslistabel } from '../src/core/trace/beslistabel';
-import { POST_PLAATSEN, POST_VERPLAATSEN, traceOfferte, uitvoeringskosten } from '../src/core/trace/kosten';
+import { POST_OPSTART, POST_PLAATSEN, POST_TRANSPORT, POST_VERPLAATSEN, traceOfferte, uitvoeringskosten } from '../src/core/trace/kosten';
 import { verwerkTrace } from '../src/core/trace/verwerk';
 import { standaardInvoer, type BeslistabelVersie, type Trace } from '../src/core/trace/types';
 import { STANDAARD_INSTELLINGEN } from '../src/core/tarieven';
@@ -34,6 +34,16 @@ describe('kostenadvies uitvoering en offerte voor een tracéplan', () => {
     expect(verplaatst).toBeLessThanOrEqual(p.fasen.reduce((s, f) => s + f.werkdagen, 0));
     expect(verplaatst).toBeGreaterThan(0);
     expect(k.regels.filter((r) => r.omschrijving === POST_PLAATSEN).reduce((s, r) => s + r.aantal, 0)).toBeGreaterThan(1);
+  });
+  it('rekent de eenmalige kosten: één keer opstart en ritten voor aan- en afvoer', () => {
+    const som = (post: string) => k.regels.filter((r) => r.omschrijving === post).reduce((s, r) => s + r.aantal, 0);
+    expect(som(POST_OPSTART)).toBe(1);
+    expect(k.regels.find((r) => r.omschrijving === POST_OPSTART)!.fase).toBe(k.perFase[0].fase);
+    // twee ritten voor de set van het werkvak, plus twee per week met een eigen knelpuntafzetting
+    expect(som(POST_TRANSPORT)).toBeGreaterThanOrEqual(2);
+    expect(som(POST_TRANSPORT) % 2).toBe(0);
+    const zonder = uitvoeringskosten(p, { [POST_OPSTART]: 500 });
+    expect(zonder.totaal).toBeCloseTo(k.totaal + 250, 1);
   });
   it('gebruikt eigen prijzen waar die zijn ingevuld en meldt richtprijzen', () => {
     expect(k.richtprijzen).toContain('Verkeersbord (alle typen)');
