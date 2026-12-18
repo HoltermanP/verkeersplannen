@@ -33,6 +33,8 @@ export interface PlaatsingInvoer {
 }
 
 const HEK = 3.5; // lengte van één afzethek (m)
+/** Afstand (m) waarop fietsers op een vrijliggend fietspad vóór het werkvak worden gewaarschuwd. */
+export const FIETS_WAARSCHUWING = 25;
 /** Breedte van een stalen rijplaat (m); gangbare lengtes zijn 3 en 6 m. */
 export const RIJPLAAT_BREEDTE = 1.5;
 /** Oplegging van een rijplaat op vaste grond, aan elke kant van de sleuf (m). */
@@ -116,7 +118,9 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
   const krimp = (n: Nadering) => {
     const k = kantVan(n);
     if (!k || k.einde === 'lengte' || k.einde === 'onbekend' || eindTakken(n).length) return 1;
-    return Math.min(1, Math.max(0, wegLengte(n) - 1) / d);
+    // is er vóór de afzetting te weinig weg over om de borden achter elkaar te zetten, dan verdelen ze zich over de hele lengte
+    const vrij = wegLengte(n) - 1 - basis(n);
+    return Math.min(1, (vrij >= MIN_VOOR_AFZETTING ? vrij : Math.max(0, wegLengte(n) - 1)) / d);
   };
   /** Zijdelingse afstand van de wegas van een zijweg tot een bord rechts van het verkeer dat naar de aansluiting rijdt. */
   const TAK_OFFSET = 3.2;
@@ -142,6 +146,15 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
   // tussen invoeging en werkruimte ligt de bufferruimte; alleen als er een langsafzetting op de rijbaan staat
   const bufferVoor = ruimte.werkInRijbaan ? sp.bufferVoor : 0, bufferNa = ruimte.werkInRijbaan ? sp.bufferNa : 0;
   const bezet = (n: Nadering) => (n.werkzijde ? bufferVoor + sp.taperLengte : bufferNa + UITLOOP);
+  // De voorwaarschuwing telt vanaf het begin van de afzetting, niet vanaf het werkvak: anders staan snelheidsbord en
+  // versmalling bij een lange invoeging (hoge snelheid) voorbij het verkeerslicht, tussen de bakens.
+  const MIN_VOOR_AFZETTING = 15;
+  const basis = (n: Nadering) => {
+    if (!ruimte.werkInRijbaan || keuze.auto === 'A0' || keuze.auto === 'A6') return 0;
+    const k = kantVan(n);
+    const kort = k && k.einde !== 'lengte' && k.einde !== 'onbekend' && !eindTakken(n).length && wegLengte(n) - 1 - bezet(n) < MIN_VOOR_AFZETTING;
+    return kort ? 0 : bezet(n);
+  };
   // bij afsluiting van één richting: de nadering die wordt omgeleid (heen = tekenrichting van het werkvak)
   const omgeleid = fase.omleidingRichting ?? (fase.zijde === 'links' ? 'terug' : 'heen');
   const a = keuze.auto;
@@ -156,7 +169,7 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
     const f = krimp(n), einde = kantVan(n)?.einde;
     const noot = f < 1 && einde ? NOOT[einde] : '';
     // borden van de voorwaarschuwing: op een deel van de afstand d, naar verhouding dichterbij als de weg korter is
-    const ver = (code: string, deel: number, label?: string, tekst?: string) => bord(code, d * deel * f, label, tekst, noot);
+    const ver = (code: string, deel: number, label?: string, tekst?: string) => bord(code, basis(n) + d * deel * f, label, tekst, noot);
     const afstandTekst = (deel: number) => `${f < 1 ? Math.max(10, Math.round((d * deel * f) / 10) * 10) : Math.round(d * deel)} m`;
     const kmu = snelheid > 60 ? 50 : 30;
     // voorwaarschuwing met afstandsonderbord; bij een afsluiting staat het tekstbord vooraan en J16 halverwege
@@ -165,7 +178,9 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
     if (extra.includes('A1-30')) {
       ver('A1', 0.66, `Bord RVV A1: ${kmu} km/u`);
       // de snelheidsbeperking eindigt voorbij het werkvak, voor de richting die er net langs is gereden
-      zet('bord', na(n, 30), n.offsetBord, { code: 'A2', label: `Bord RVV A2: einde ${kmu} km/u` });
+      // en voorbij de afzetting en het wachtpunt van de tegenrichting
+      const ander = naderingen.find((x) => x !== n)!;
+      zet('bord', na(n, Math.max(30, basis(ander) + 10)), n.offsetBord, { code: 'A2', label: `Bord RVV A2: einde ${kmu} km/u` });
     }
     if (['A1', 'A2', 'A3', 'A4'].includes(a)) ver('J17', 0.33);
     // voorrang, licht en regelaar staan vóór het punt waar de rijstrook bezet raakt: daar wacht het verkeer
@@ -179,14 +194,14 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
       // het inrijverbod geldt voor de richting die wordt omgeleid
       if ((n.richting === 1) === (omgeleid === 'heen')) {
         bord('C2', bezet(n) + 2);
-        if (!heeftRoute) bord('WIU-OML', d + 20, 'Omleiding: verplaats naar het kruispunt vóór het werk');
+        if (!heeftRoute) bord('WIU-OML', basis(n) + d + 20, 'Omleiding: verplaats naar het kruispunt vóór het werk');
       }
     }
     if (a === 'A6') {
       bord('C1', 2);
       bord('WIU-BESTEMMING', 2.5);
       ver('WIU-AFGESLOTEN', 1, undefined, [straat || 'Weg', 'afgesloten', periodeTekst].filter(Boolean).join('\n'));
-      if (!heeftRoute) bord('WIU-OML', d + 20, 'Omleiding: verplaats naar het kruispunt vóór het werk');
+      if (!heeftRoute) bord('WIU-OML', basis(n) + d + 20, 'Omleiding: verplaats naar het kruispunt vóór het werk');
       // afzetting dwars over de rijbaan
       const s = voor(n, 1);
       for (let o = randWerkzijde; o <= randOverzijde; o += 3.5) zet('schrikhek', s, o);
@@ -196,11 +211,11 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
   // Verkeer dat tussen de voorwaarschuwing en het werkvak de weg op draait, heeft de borden op de weg zelf niet gezien.
   if (opRijbaan || snelheid >= 50) {
     for (const n of naderingen) {
-      const bereik = Math.min(d * krimp(n), wegLengte(n));
+      const bereik = Math.min(basis(n) + d * krimp(n), wegLengte(n));
       for (const tak of kantVan(n)?.takken ?? []) {
         if (tak.eind || tak.op >= bereik - 5) continue;
         const x = Math.min(15, Math.max(5, lengteWGS(tak.lijn) / 2));
-        zetOpTak(tak, x, 'bord', { code: 'J16', tekst: `${Math.max(10, Math.round((tak.op + x) / 10) * 10)} m` });
+        zetOpTak(tak, x, 'bord', { code: 'J16', tekst: `${Math.max(10, Math.round((tak.op + x - basis(n)) / 10) * 10)} m` });
         if (a === 'A6') zetOpTak(tak, x + 10, 'bord', { code: 'WIU-AFGESLOTEN', tekst: [straat || 'Weg', 'afgesloten', periodeTekst].filter(Boolean).join('\n') });
       }
     }
@@ -258,6 +273,11 @@ export function plaatsSymbolen({ fase, keuze, extra, ruimte, omgeving, intake, p
     zet('bord', L + 6, -(wb / 2 + 0.5), { code: 'WIU-VOET-OVERSTEEK' });
   }
   // ---------- Fietsers ----------
+  // Versmald vrijliggend fietspad: de borden langs de rijbaan zijn er voor het autoverkeer; fietsers krijgen hun eigen
+  // waarschuwing naast het pad, aan de kant die van de rijbaan af ligt.
+  if (keuze.fiets === 'F1' && ruimte.fiets.voorziening === 'vrijliggend fietspad') {
+    for (const s of [-FIETS_WAARSCHUWING, L + FIETS_WAARSCHUWING]) zet('bord', s, -(wb / 2 + 0.5), { code: 'J16', label: 'Bord RVV J16: Werk in uitvoering (voor fietsers, naast het fietspad)', tekst: `${FIETS_WAARSCHUWING} m` });
+  }
   if (keuze.fiets === 'F2') {
     zet('bord', -15, randWerkzijde - 0.8, { code: 'WIU-FIETS-RIJBAAN' });
     zet('bord', L + 15, randWerkzijde - 0.8, { code: 'WIU-FIETS-RIJBAAN' });

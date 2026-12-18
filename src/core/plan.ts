@@ -75,12 +75,18 @@ export function werkFaseUit(fase: Fase, intake: Intake, projectOmgeving: Omgevin
   const omgeving = faseOmgeving(projectOmgeving, fase);
   const werkvakLengte = fase.werkvak.length >= 2 ? lengteWGS(fase.werkvak) : intake.werkvakLengte;
   const ruimte = berekenRuimte(omgeving, fase, pw);
-  const pakket = genereerMaatregelen({ omgeving, intake, ruimte, profiel: pw, werkvakLengte });
+  const basisPakket = genereerMaatregelen({ omgeving, intake, ruimte, profiel: pw, werkvakLengte });
   const keuze = {
-    auto: fase.keuze.auto ?? pakket.keuze.auto,
-    fiets: fase.keuze.fiets ?? pakket.keuze.fiets,
-    voet: fase.keuze.voet ?? pakket.keuze.voet,
+    auto: fase.keuze.auto ?? basisPakket.keuze.auto,
+    fiets: fase.keuze.fiets ?? basisPakket.keuze.fiets,
+    voet: fase.keuze.voet ?? basisPakket.keuze.voet,
   };
+  // Een tijdelijk voet- of fietspad ligt eerst op de parkeerstrook: daar mag dan niet geparkeerd worden, ook als het werkvak
+  // zelf de strook niet raakt. Dit hangt aan de gekozen maatregel, dus ook aan een keuze die de opsteller zelf heeft gemaakt.
+  const opParkeerstrook = ruimte.parkeer.rest > 0 && (keuze.voet === 'V2' || keuze.fiets === 'F3');
+  const pakket = opParkeerstrook && !basisPakket.extra.some((e) => e.code === 'E1')
+    ? { ...basisPakket, extra: [...basisPakket.extra, { code: 'E1', omschrijving: `Tijdelijk parkeerverbod langs het werkvak (RVV E1) met onderbord datum of periode: het tijdelijke ${keuze.voet === 'V2' ? 'voetpad' : 'fietspad'} ligt op de parkeerstrook. Minimaal 72 uur vooraf plaatsen en de plaatsing met foto vastleggen; controleer de lokale termijn.` }] }
+    : basisPakket;
   const planning = planningstoets({
     intake: { ...intake, startdatum: fase.van || intake.startdatum, duurWerkdagen: faseDuur(fase, intake) },
     omgeving,

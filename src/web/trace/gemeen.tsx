@@ -1,3 +1,4 @@
+import { stationTekst } from '../../core/trace/knelpunten';
 // Gedeelde hulpjes voor de tracéplan-tabs.
 import { CATALOGUS, geldendType, moetHandmatig, typeCode, type Kenmerk, type Knelpunt, type KnelpuntSoort, type Maatregeltype, type Wegvak } from '../../core';
 
@@ -27,7 +28,7 @@ export const KNELPUNT_NAAM: Record<KnelpuntSoort, string> = {
   inrit: 'Inrit', bushalte: 'Bushalte', school: 'School', zorginstelling: 'Zorginstelling', hulpdienst: 'Hulpdienstpost', spoorkruising: 'Spoor of overweg', waterkruising: 'Waterkruising', kunstwerk: 'Kunstwerk', afsluiting: 'Weg dicht (omleiding)',
 };
 
-export const station = (m: number) => `${Math.floor(m / 1000)}+${String(Math.round(m % 1000)).padStart(3, '0')}`;
+export const station = stationTekst;
 export const datumNL = (iso: string) => new Date(iso).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' });
 export const tijdNL = (iso: string) => new Date(iso).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const naamMaatregel = (id: string) => CATALOGUS.find((m) => m.id === id)?.naam ?? id;

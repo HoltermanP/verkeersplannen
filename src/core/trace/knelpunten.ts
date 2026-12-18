@@ -24,8 +24,63 @@ export const AFSTAND_HULPDIENST = 300;
 export const MIN_WATER = 5;
 /** Kortste stuk brug of tunnel (m langs het tracé) dat als kunstwerk telt. */
 export const MIN_KUNSTWERK = 3;
+/** Vanaf deze lengte (m) kan water onder het tracé een watergang in de lengterichting zijn in plaats van een kruising. */
+export const MIN_WATER_LANGS = 15;
 
-type Ruw = Pick<Knelpunt, 'sleutel' | 'soort' | 'naam' | 'station' | 'van' | 'tot' | 'toelichting' | 'bron'> & { punt?: XY; kruising?: string; methode?: KruisingMethode; maatregel?: Knelpunt['maatregel']; kuip?: { lengte: number; breedte: number } };
+type Ruw = Pick<Knelpunt, 'sleutel' | 'soort' | 'naam' | 'station' | 'van' | 'tot' | 'toelichting' | 'bron'> & { punt?: XY; kruising?: string; methode?: KruisingMethode; maatregel?: Knelpunt['maatregel']; kuip?: { lengte: number; breedte: number }; straat?: string };
+
+/** Station als kilometer+meter, bv. 5+298. */
+export const stationTekst = (meter: number) => { const r = Math.round(meter); return `${Math.floor(r / 1000)}+${String(r % 1000).padStart(3, '0')}`; };
+
+export interface VlakStuk { van: number; tot: number; type: string }
+/** Water langs het tracé; langs = de watergang loopt met het tracé mee (geen kruising), dwars = breedte van het water haaks op het tracé. */
+export interface WaterStuk extends VlakStuk { langs: boolean; dwars: number }
+
+/**
+ * Stukken van het tracé die binnen een BGT-vlak van water, brug of tunnel liggen, per meter bemonsterd.
+ * Bij water wordt de breedte haaks op het tracé gemeten: is het water daar veel smaller dan het stuk lang is, dan is het
+ * een sloot of vaart die met het tracé meeloopt (de lijn ligt op de oever of in de sloot) en geen kruising.
+ */
+export function vlakkenLangsTrace(traceRD: XY[], data: Brondata): { bruggen: VlakStuk[]; tunnels: VlakStuk[]; water: WaterStuk[] } {
+  const lijn = new Lijn(traceRD);
+  const L = lijn.lengte, n = Math.max(1, Math.round(L));
+  const st = (i: number) => (L * i) / n;
+  const zonderObstakels = (s: number) => Boolean(valtUit(data, 'obstakels', s));
+  const vlakIndex = new Raster<Obstakel>(25);
+  for (const o of data.obstakels ?? []) if (o.ringen) vlakIndex.voegToe(o, bboxVan(o.ringen[0]));
+  const inVlak = (soort: Obstakel['soort'], p: XY) => vlakIndex.rond(p).find((x) => x.soort === soort && puntInVlak(p, x.ringen!));
+  const stukken = (soort: Obstakel['soort'], minimum: number) => {
+    const uit: VlakStuk[] = [];
+    for (let i = 0; i <= n; i++) {
+      const o = zonderObstakels(st(i)) ? undefined : inVlak(soort, lijn.punt(st(i)));
+      if (!o) continue;
+      const l = uit[uit.length - 1];
+      if (l && st(i) - l.tot <= 2) l.tot = st(i); else uit.push({ van: st(i), tot: st(i), type: o.type });
+    }
+    // delen die kort na elkaar komen (brug met gescheiden dekken, sloot met een dam) horen bij elkaar
+    const samen: VlakStuk[] = [];
+    for (const x of uit.filter((y) => y.tot - y.van >= minimum)) {
+      const l = samen[samen.length - 1];
+      if (l && x.van - l.tot <= 15) l.tot = x.tot; else samen.push(x);
+    }
+    return samen;
+  };
+  // breedte van het water haaks op het tracé ter plaatse van station s, tot hoogstens 'max' m naar elke kant
+  const dwarsOp = (s: number, max: number) => {
+    const p = lijn.punt(s), r = lijn.richting(Math.min(Math.max(s, 0.01), L - 0.01));
+    let breedte = inVlak('water', p) ? 1 : 0;
+    if (!breedte) return 0;
+    for (const z of [1, -1]) for (let k = 1; k <= max; k++) { if (!inVlak('water', [p[0] - z * k * r[1], p[1] + z * k * r[0]])) break; breedte++; }
+    return breedte;
+  };
+  const water = stukken('water', MIN_WATER).map((w): WaterStuk => {
+    const lengte = w.tot - w.van, max = Math.ceil(lengte);
+    const metingen = [0.25, 0.5, 0.75].map((f) => dwarsOp(w.van + f * lengte, max)).sort((a, b) => a - b);
+    const dwars = metingen[1];
+    return { ...w, dwars, langs: lengte >= MIN_WATER_LANGS && dwars < lengte * 0.5 };
+  });
+  return { bruggen: stukken('brug', MIN_KUNSTWERK), tunnels: stukken('tunnel', MIN_KUNSTWERK), water };
+}
 
 export function detecteerKnelpunten(
   traceRD: XY[], invoer: TraceInvoer, methodes: Record<string, KruisingMethode>, data: Brondata, wegvakken: Wegvak[],
@@ -104,14 +159,14 @@ export function detecteerKnelpunten(
     const bij = inRotonde(station) ? ' De kruising ligt op een tak van de rotonde.' : '';
     kruisingBereik.push([van, tot]);
     if (methode === 'open') {
-      ruw.push({ sleutel, kruising: sleutel, methode, soort: 'wegkruising open', naam: `Kruising ${straat} (open ontgraving)`, station, van, tot, bron: `${BRON_NAAM.nwb}, wegvak ${c[0].w.id}`,
+      ruw.push({ sleutel, kruising: sleutel, straat, methode, soort: 'wegkruising open', naam: `Kruising ${straat} (open ontgraving)`, station, van, tot, bron: `${BRON_NAAM.nwb}, wegvak ${c[0].w.id}`,
         toelichting: `Het tracé kruist ${straat} over ${m(tot - van)} m in open ontgraving.${schuin}${bij} De gekruiste weg gaat (deels) dicht: fasering in helften of afsluiting met omleiding uitwerken.` });
     } else {
       // De kuip ligt met zijn rand KUIP_AFSTAND uit de kant van de gekruiste rijbaan en strekt zich van de weg af uit.
       const maten = kuipMaten(invoer);
       const kuip = (soort: 'perskuip' | 'ontvangstkuip', a: number, b: number): Ruw => {
         const lengte = soort === 'perskuip' ? maten.perskuipLengte : maten.ontvangstkuipLengte, Naam = soort === 'perskuip' ? 'Perskuip' : 'Ontvangstkuip';
-        return { sleutel: `${sleutel}:${soort}`, kruising: sleutel, methode, soort, naam: `${Naam} boring ${straat}`, station: (a + b) / 2, van: a, tot: b, bron: `${BRON_NAAM.nwb}, wegvak ${c[0].w.id}`,
+        return { sleutel: `${sleutel}:${soort}`, kruising: sleutel, straat, methode, soort, naam: `${Naam} boring ${straat}`, station: (a + b) / 2, van: a, tot: b, bron: `${BRON_NAAM.nwb}, wegvak ${c[0].w.id}`,
           kuip: { lengte, breedte: maten.kuipBreedte },
           toelichting: `${Naam} van de boring of persing onder ${straat} (${m(tot - van)} m): ${nl(lengte)} x ${nl(maten.kuipBreedte)} m, met de rand ${KUIP_AFSTAND} m uit de kant van de rijbaan van ${straat}; die weg blijft open.${bij} De kuip is een diepe ontgraving en wordt rondom aaneengesloten afgezet met hekken. Opstelruimte voor de boorinstallatie en de aan- en afvoer uitwerken; plaats en maten van de kuip zijn een aanname van de app.` };
       };
@@ -196,40 +251,38 @@ export function detecteerKnelpunten(
       toelichting: `Overweg op ${m(d.afstand)} m van de sleuf${obstakels.some((o) => o.soort === 'spoor' && o.lijn && o.lijn.some((p) => Math.hypot(p[0] - d.punt[0], p[1] - d.punt[1]) <= 60)) ? '' : ' volgens de BGT; binnen 30 m van het tracé ligt geen spoor in de BGT, dus controleer of de overweg nog in gebruik is'}. Een wachtrij voor de afzetting, een wisselstrook of verkeerslichten mag niet tot op de overweg reiken: afstand tot de overweg en de opstelruimte uitwerken en afstemmen met de spoorbeheerder.` });
   }
   // water, bruggen en tunnels: stukken van het tracé die binnen het vlak liggen
-  const vlakIndex = new Raster<Obstakel>(25);
-  for (const o of obstakels) if (o.ringen) vlakIndex.voegToe(o, bboxVan(o.ringen[0]));
-  const stukken = (soort: Obstakel['soort'], minimum: number) => {
-    const uit: { van: number; tot: number; type: string }[] = [];
-    for (let i = 0; i <= n; i++) {
-      const p = lijn.punt(st(i));
-      const o = zonderObstakels(st(i)) ? undefined : vlakIndex.rond(p).find((x) => x.soort === soort && puntInVlak(p, x.ringen!));
-      if (!o) continue;
-      const l = uit[uit.length - 1];
-      if (l && st(i) - l.tot <= 2) l.tot = st(i); else uit.push({ van: st(i), tot: st(i), type: o.type });
-    }
-    // delen die kort na elkaar komen (brug met gescheiden dekken, sloot met een dam) horen bij elkaar
-    const samen: typeof uit = [];
-    for (const x of uit.filter((y) => y.tot - y.van >= minimum)) {
-      const l = samen[samen.length - 1];
-      if (l && x.van - l.tot <= 15) l.tot = x.tot; else samen.push(x);
-    }
-    return samen;
-  };
-  const bruggen = stukken('brug', MIN_KUNSTWERK), tunnels = stukken('tunnel', MIN_KUNSTWERK);
+  const { bruggen, tunnels, water } = vlakkenLangsTrace(traceRD, data);
+  // Een weg die het tracé ter plaatse van een brug, viaduct of tunnel kruist, ligt op een ander niveau: dat is geen
+  // wegkruising in open ontgraving of met een boring, maar hoort bij het kunstwerk.
+  const opKunstwerk = (s: number) => [...bruggen, ...tunnels].find((k) => s >= k.van && s <= k.tot);
+  const ongelijkvloers = new Map<VlakStuk, Set<string>>();
+  const kruisingStation = new Map<string, number>();
+  for (const r of ruw) if (r.kruising && r.soort === 'wegkruising open') kruisingStation.set(r.kruising, r.station);
+  for (const r of ruw) if (r.kruising && r.soort !== 'wegkruising open' && !kruisingStation.has(r.kruising)) kruisingStation.set(r.kruising, r.soort === 'perskuip' ? r.tot + KUIP_AFSTAND + 1 : r.van - KUIP_AFSTAND - 1);
+  for (let i = ruw.length - 1; i >= 0; i--) {
+    const r = ruw[i];
+    const k = r.kruising ? opKunstwerk(kruisingStation.get(r.kruising)!) : undefined;
+    if (!k) continue;
+    if (r.straat) ongelijkvloers.set(k, (ongelijkvloers.get(k) ?? new Set()).add(r.straat));
+    ruw.splice(i, 1);
+  }
+  const gekruist = (k: VlakStuk) => { const x = ongelijkvloers.get(k); return x ? ` Het tracé kruist hier ${[...x].join(' en ')} op een ander niveau (ongelijkvloers): geen wegkruising in open ontgraving. Stem de ligging ook af met de beheerder van die weg.` : ''; };
   for (const b of bruggen) {
     const type = b.type && b.type !== 'niet-bgt' ? b.type : 'brug of viaduct';
     ruw.push({ sleutel: `brug:${Math.round((b.van + b.tot) / 20) * 10}`, soort: 'kunstwerk', naam: `Kunstwerk (${type})`, station: (b.van + b.tot) / 2, van: b.van, tot: b.tot, bron: BRON_NAAM.obstakels,
-      toelichting: `Het tracé loopt over ${m(b.tot - b.van)} m over een kunstwerk (${type}). Op het dek is geen berm om in te graven en geen uitwijkruimte naast de rijbaan: ligging van de kabel of leiding en de afzetting op het kunstwerk uitwerken met de beheerder.` });
+      toelichting: `Het tracé loopt over ${m(b.tot - b.van)} m over een kunstwerk (${type}). Op het dek is geen berm om in te graven en geen uitwijkruimte naast de rijbaan: ligging van de kabel of leiding en de afzetting op het kunstwerk uitwerken met de beheerder.${gekruist(b)}` });
   }
   for (const t of tunnels) {
     ruw.push({ sleutel: `tunnel:${Math.round((t.van + t.tot) / 20) * 10}`, soort: 'kunstwerk', naam: 'Kunstwerk (tunnel of onderdoorgang)', station: (t.van + t.tot) / 2, van: t.van, tot: t.tot, bron: BRON_NAAM.obstakels,
-      toelichting: `Het tracé ligt over ${m(t.tot - t.van)} m op of in een tunnel of onderdoorgang. Ligging van de sleuf en de afzetting ter plaatse uitwerken met de beheerder van het kunstwerk.` });
+      toelichting: `Het tracé ligt over ${m(t.tot - t.van)} m op of in een tunnel of onderdoorgang. Ligging van de sleuf en de afzetting ter plaatse uitwerken met de beheerder van het kunstwerk.${gekruist(t)}` });
   }
-  for (const w of stukken('water', MIN_WATER)) {
+  for (const w of water) {
+    // een watergang die met het tracé meeloopt is geen kruising; verwerkTrace meldt hem als controlepunt voor de ligging
+    if (w.langs) continue;
     // water onder een brug hoort bij het kunstwerk
     if (bruggen.some((b) => w.van >= b.van - 5 && w.tot <= b.tot + 5)) continue;
     ruw.push({ sleutel: `water:${Math.round((w.van + w.tot) / 20) * 10}`, soort: 'waterkruising', naam: `Waterkruising${w.type ? ` (${w.type})` : ''}`, station: (w.van + w.tot) / 2, van: w.van, tot: w.tot, bron: BRON_NAAM.obstakels,
-      toelichting: `${w.tot - w.van > 25 ? `Het tracé ligt over ${m(w.tot - w.van)} m in of boven water (een watergang in de lengterichting of een brede kruising)` : `Het tracé kruist water over ${m(w.tot - w.van)} m`}. De sleuf kan hier niet in open ontgraving doorlopen: kruising (boring, zinker of via een kunstwerk) en de opstelplaats van het materieel uitwerken, in overleg met de waterbeheerder. Smallere watergangen dan ${MIN_WATER} m zijn niet als knelpunt opgenomen.` });
+      toelichting: `Het tracé kruist water over ${m(w.tot - w.van)} m. De sleuf kan hier niet in open ontgraving doorlopen: kruising (boring, zinker of via een kunstwerk) en de opstelplaats van het materieel uitwerken, in overleg met de waterbeheerder. Smallere watergangen dan ${MIN_WATER} m zijn niet als knelpunt opgenomen.` });
   }
 
   // ---------- Afsluitingen: wegvakken waar de weg dicht moet ----------

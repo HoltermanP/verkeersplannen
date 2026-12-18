@@ -1,3 +1,4 @@
+import { FIETS_WAARSCHUWING } from './plaatsing';
 import { AFZETTING_HART, crowNummer, crowStatusTelling, CROW96B_EDITIE, snelheidsKlasse } from './crow96b';
 import { maatregel } from './maatregelen';
 import { waarden } from './profiel/resolve';
@@ -396,10 +397,14 @@ export function maatvoeringLangs(plan: PlanUitwerking, fu: FaseUitwerking): stri
   const codes = new Set(fu.symbolen.filter((x) => x.type === 'bord').map((x) => x.code));
   const d = k.voorwaarschuwingAfstand.waarde;
   const out = [`Lengte werkvak: ${Math.round(fu.werkvakLengte)} m`];
-  if (codes.has('J16')) out.push(`J16 op ${d} m vóór het werkvak`);
+  // bij een afzetting op de rijbaan tellen de afstanden vanaf het begin van de afzetting (zie plaatsSymbolen)
+  const a = fu.keuze.auto, afzetting = fu.ruimte.werkInRijbaan && a !== 'A0' && a !== 'A6';
+  const vanaf = afzetting ? 'het begin van de afzetting' : 'het werkvak';
+  if (codes.has('J16')) out.push(`J16 op ${Math.round(d * (a === 'A6' ? 0.5 : 1))} m vóór ${vanaf}`);
+  if (fu.keuze.fiets === 'F1' && fu.ruimte.fiets.voorziening === 'vrijliggend fietspad') out.push(`J16 voor fietsers op ${FIETS_WAARSCHUWING} m vóór het werkvak, naast het fietspad`);
   if (codes.has('A1')) out.push(`A1 op ${Math.round(d * 0.66)} m`);
   if (codes.has('J17')) out.push(`J17 op ${Math.round(d * 0.33)} m`);
-  if (fu.ruimte.werkInRijbaan) out.push(`Invoeging ${k.taperLengte.waarde} m, bakens om de ${String(k.bakenAfstandInvoeging.waarde).replace('.', ',')} m; langs het werkvak om de ${k.bakenAfstandLangs.waarde} m`,
+  if (afzetting) out.push(`Invoeging ${k.taperLengte.waarde} m, bakens om de ${String(k.bakenAfstandInvoeging.waarde).replace('.', ',')} m; langs het werkvak om de ${k.bakenAfstandLangs.waarde} m`,
     `Bakens op ${String(AFZETTING_HART).replace('.', ',')} m uit de rand van het werkvak; buffer ${k.bufferVoor.waarde} m vóór en ${k.bufferNa.waarde} m na het werkvak`);
   return out;
 }

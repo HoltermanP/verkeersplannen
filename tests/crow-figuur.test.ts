@@ -25,7 +25,8 @@ describe('voorbeeldfiguren per maatregel', () => {
     const f = voorbeeldfiguur('A2', 50)!;
     const x0 = naarRD(f.uitwerking.fase.werkvak[0])[0];
     const j16 = f.uitwerking.symbolen.filter((s) => s.code === 'J16').map((s) => Math.round(naarRD(s.positie)[0] - x0));
-    expect(j16.sort((a, b) => a - b)).toEqual([-100, 140]);
+    // 100 m vóór het begin van de afzetting: invoeging 20 m en buffer 10 m aan de werkzijde, buffer 5 m en uitloop 10 m aan de overzijde
+    expect(j16.sort((a, b) => a - b)).toEqual([-130, 155]);
     const eis = f.eisen.find((e) => e.eis.startsWith('Voorwaarschuwing'))!;
     expect(eis.waarde).toBe('100 m');
     expect(eis.bron).not.toBe('');
@@ -83,7 +84,38 @@ describe('logische plaats van borden', () => {
   it('beëindigt de snelheidsbeperking voorbij het werkvak, voor beide richtingen', () => {
     const f = voorbeeldfiguur('A1', 50)!;
     expect(f.uitwerking.symbolen.filter((s) => s.code === 'A1')).toHaveLength(2);
-    expect(f.uitwerking.symbolen.filter((s) => s.code === 'A2').map((s) => station(f, s)).sort((a, b) => a - b)).toEqual([-30, 70]);
+    expect(f.uitwerking.symbolen.filter((s) => s.code === 'A2').map((s) => station(f, s)).sort((a, b) => a - b)).toEqual([-40, 70]);
+  });
+  it('zet snelheidsbord en versmalling vóór het verkeerslicht, ook bij de lange invoeging van 80 km/u', () => {
+    const f = voorbeeldfiguur('A3', 80)!;
+    const L = Math.round(naarRD(f.uitwerking.fase.werkvak[1])[0] - naarRD(f.uitwerking.fase.werkvak[0])[0]);
+    const op = (code: string | undefined, type = 'bord') => f.uitwerking.symbolen.filter((s) => s.type === type && s.code === code && s.zijweg === undefined).map((s) => station(f, s)).sort((a, b) => a - b);
+    const licht = op(undefined, 'verkeerslicht');
+    expect(licht).toHaveLength(2);
+    // nadering aan de werkzijde (links van het werkvak) en aan de overzijde (rechts ervan)
+    for (const code of ['J16', 'A1', 'J17']) { expect(op(code)[0]).toBeLessThan(licht[0]); expect(op(code)[1]).toBeGreaterThan(licht[1]); }
+    expect(op('J16')[0]).toBeLessThan(op('A1')[0]);
+    expect(op('A1')[0]).toBeLessThan(op('J17')[0]);
+    // de snelheidsbeperking eindigt pas voorbij het licht van de tegenrichting
+    expect(op('A2')[0]).toBeLessThan(licht[0]);
+    expect(op('A2')[1]).toBeGreaterThan(licht[1]);
+    expect(L).toBeGreaterThan(0);
+  });
+  it('waarschuwt fietsers op een versmald vrijliggend fietspad met een eigen J16 naast het pad', () => {
+    const f = voorbeeldfiguur('F1', 60)!;
+    expect(f.uitwerking.keuze.fiets).toBe('F1');
+    const fiets = f.uitwerking.symbolen.filter((s) => s.code === 'J16' && /fietsers/.test(s.label ?? ''));
+    const L = Math.round(naarRD(f.uitwerking.fase.werkvak[1])[0] - naarRD(f.uitwerking.fase.werkvak[0])[0]);
+    expect(fiets.map((s) => station(f, s)).sort((a, b) => a - b)).toEqual([-25, L + 25]);
+    expect(fiets[0].tekst).toBe('25 m');
+  });
+  it('stelt een parkeerverbod in als het tijdelijke voetpad op de parkeerstrook ligt', () => {
+    const f = voorbeeldfiguur('V2', 30)!;
+    expect(f.uitwerking.keuze.voet).toBe('V2');
+    expect(f.uitwerking.ruimte.parkeer.rest).toBeGreaterThan(0);
+    expect(f.uitwerking.ruimte.parkeer.inname).toBe(0);
+    expect(f.uitwerking.pakket.extra.map((e) => e.code)).toContain('E1');
+    expect(f.uitwerking.symbolen.filter((s) => s.code === 'E1').length).toBeGreaterThanOrEqual(2);
   });
   it('zet het inrijverbod bij de richting die wordt omgeleid', () => {
     const heen = voorbeeldfiguur('A5', 50)!;
@@ -129,8 +161,8 @@ describe('logische plaats van borden', () => {
     it('zet de borden die niet meer vóór de kruising passen op de tak, op de resterende afstand en rechts van de weg', () => {
       const u = metNet('A1').uitwerking;
       const opTak = u.symbolen.filter((s) => s.zijweg === 'Noordweg');
-      // voorwaarschuwing 100 m: 30 m op de weg, dus 70 m de tak op; snelheidsbord op 66 m, J17 op 33 m
-      expect(opTak.map((s) => [s.code, ...plek(s)])).toEqual([['J16', -33, 70], ['A1', -33, 36], ['J17', -33, 5]]);
+      // de afzetting begint 30 m vóór het werkvak, op de kruising: de hele voorwaarschuwing staat op de tak, J16 op 100 m, snelheidsbord op 66 m, J17 op 33 m
+      expect(opTak.map((s) => [s.code, ...plek(s)])).toEqual([['J16', -33, 100], ['A1', -33, 66], ['J17', -33, 33]]);
       expect(opTak[0].tekst).toBe('100 m');
       expect(opTak[0].label).toContain('op tak Noordweg');
       // aan die kant staat er op de weg zelf geen voorwaarschuwing meer, en niets op de eenrichtingsweg
@@ -140,7 +172,7 @@ describe('logische plaats van borden', () => {
     it('geeft een zijweg tussen voorwaarschuwing en werkvak een eigen J16 met de afstand tot het werk', () => {
       const u = metNet('A1').uitwerking;
       const zij = u.symbolen.filter((s) => s.zijweg === 'Zijstraat');
-      expect(zij.map((s) => [s.code, s.tekst, ...plek(s)])).toEqual([['J16', '60 m', 77, 15]]);
+      expect(zij.map((s) => [s.code, s.tekst, ...plek(s)])).toEqual([['J16', '40 m', 77, 15]]);
     });
     it('zet bij verkeerslichten een licht op de tak als de kruising binnen de invoeging ligt, en houdt de zijwegen buiten de maatketting', () => {
       const dicht = new Wegennet([
@@ -153,7 +185,7 @@ describe('logische plaats van borden', () => {
       expect(lichten.filter((s) => s.zijweg !== undefined).map((s) => s.zijweg).sort()).toEqual(['Noordweg', 'Zuidweg']);
       expect(lichten).toHaveLength(3);
       const maten = maatvoering(u.fase.werkvak, u.symbolen, u.fase.aanloop);
-      expect(maten.find((m) => m.soort === 'totaal')!.meter).toBeLessThan(40 + 15 + 110);
+      expect(maten.find((m) => m.soort === 'totaal')!.meter).toBeLessThan(40 + 15 + 15 + 100 + 5);
     });
   });
 });

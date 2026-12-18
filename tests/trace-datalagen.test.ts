@@ -5,12 +5,12 @@ import type { XY } from '../src/core/geo';
 import { metEenrichtingRegel, standaardBeslistabel } from '../src/core/trace/beslistabel';
 import { maakWegvakken } from '../src/core/trace/classificatie';
 import { faseer } from '../src/core/trace/fasering';
-import { detecteerKnelpunten } from '../src/core/trace/knelpunten';
+import { detecteerKnelpunten, stationTekst, vlakkenLangsTrace } from '../src/core/trace/knelpunten';
 import { segmenteer } from '../src/core/trace/segmentatie';
 import { geldendType, moetHandmatig, standaardInvoer, werkvakBreedte, type Telling, type TraceInvoer, type Wegvak } from '../src/core/trace/types';
 import type { Brondata } from '../src/core/trace/brondata';
 import type { ProfielBronnen } from '../src/core/profiel/resolve';
-import { lijnX, rechteWeg, rechthoek, vlak, X0, Y0, type WegOpties } from './trace-hulp';
+import { lijnX, rechteWeg, rechthoek, vlak, wegvak as nwbWegvak, X0, Y0, type WegOpties } from './trace-hulp';
 
 const regels = standaardBeslistabel();
 const invoer = (over: Partial<TraceInvoer> = {}): TraceInvoer => ({ ...standaardInvoer('2027-01-11'), werkruimte: 0, ...over });
@@ -162,6 +162,34 @@ describe('knelpunten uit hulpdiensten, spoor, water en kunstwerken', () => {
     expect(k.map((x) => x.soort)).toEqual(['waterkruising', 'kunstwerk']);
     expect(k[0].tot - k[0].van).toBeGreaterThanOrEqual(10); // bemonsterd per meter
     expect(k[1].naam).toBe('Kunstwerk (brug)');
+  });
+  it('ziet een sloot die met het tracé meeloopt niet als waterkruising', () => {
+    const d = rechteWeg();
+    d.obstakels = [
+      { soort: 'water', type: 'waterloop', ringen: [rechthoek(300, 700, -9.5, -6.5)] }, // sloot van 3 m breed, 400 m onder de lijn
+      { soort: 'water', type: 'watervlakte', ringen: [rechthoek(850, 890, -200, 200)] }, // vaart van 40 m haaks op het tracé
+    ];
+    const { k } = kp(d);
+    expect(k.map((x) => [x.soort, Math.round(x.station)])).toEqual([['waterkruising', 870]]);
+    const water = vlakkenLangsTrace(trace, d).water;
+    expect(water.map((w) => w.langs)).toEqual([true, false]);
+    expect(water[0].dwars).toBeLessThanOrEqual(4);
+  });
+  it('rekent een weg die het tracé op een viaduct of in een tunnel kruist tot het kunstwerk, niet tot de wegkruisingen', () => {
+    const snelweg = () => ({ ...nwbWegvak(0, 1, { straat: 'Rijksweg A99', beheerderSoort: 'R', beheerderNaam: 'Rijkswaterstaat' }), lijn: dwars(500) });
+    const gelijk = rechteWeg();
+    gelijk.nwb.push(snelweg());
+    expect(kp(gelijk).k.map((x) => x.soort)).toEqual(['wegkruising open']);
+    const viaduct = rechteWeg();
+    viaduct.nwb.push(snelweg());
+    viaduct.obstakels = [{ soort: 'brug', type: 'viaduct', ringen: [rechthoek(480, 520, -40, 40)] }];
+    const { k } = kp(viaduct);
+    expect(k.map((x) => x.soort)).toEqual(['kunstwerk']);
+    expect(k[0].toelichting).toContain('Rijksweg A99 op een ander niveau');
+  });
+  it('schrijft een station op de kilometergrens goed', () => {
+    expect(stationTekst(5999.6)).toBe('6+000');
+    expect(stationTekst(5298.2)).toBe('5+298');
   });
   it('meldt een overweg in de weg waar het tracé langs loopt', () => {
     const d = rechteWeg();

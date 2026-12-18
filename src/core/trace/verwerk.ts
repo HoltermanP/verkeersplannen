@@ -6,7 +6,7 @@ import { AANVULLENDE_BRON, BRON_NAAM, type Brondata, type Bronsleutel } from './
 import type { ProfielBronnen } from '../profiel/resolve';
 import { maakWegvakken } from './classificatie';
 import { faseer } from './fasering';
-import { detecteerKnelpunten } from './knelpunten';
+import { detecteerKnelpunten, stationTekst, vlakkenLangsTrace } from './knelpunten';
 import { segmenteer } from './segmentatie';
 import { moetHandmatig, werkvakBreedte, type BeslistabelVersie, type Bronmelding, type Knelpunt, type Trace, type TraceFase, type Verwerking, type Wegvak, type WerkLangsTrace } from './types';
 
@@ -49,6 +49,9 @@ export function verwerkTrace(trace: Trace, data: Brondata, tabel: BeslistabelVer
     meldingen.push({ bron: 'NDW', ernst: geraakt.size ? 'waarschuwing' : 'info', tekst: anderWerk.length
       ? `${anderWerk.length} werk(en) of evenement(en) van anderen binnen 100 m van het tracé vanaf de startdatum; ${geraakt.size} daarvan vallen samen met het werk op die plek (zie de fasering).`
       : 'Geen werk of evenementen van anderen binnen 100 m van het tracé in de planningsfeed van NDW.' });
+  }
+  for (const w of vlakkenLangsTrace(rd, data).water.filter((x) => x.langs)) {
+    meldingen.push({ bron: 'Water (BGT)', ernst: 'waarschuwing', tekst: `Van station ${stationTekst(w.van)} tot ${stationTekst(w.tot)} (${m(w.tot - w.van)} m) ligt de lijn van het tracé in of op de rand van een watergang die met het tracé meeloopt (ter plaatse ca. ${m(w.dwars)} m breed). Dat is geen waterkruising: controleer de ligging van de lijn (berm naast de sloot) of werk de ligging uit met de waterbeheerder.` });
   }
   if ((data.versie ?? 1) < 2) meldingen.push({ bron: 'Brondata', ernst: 'waarschuwing', tekst: 'De bewaarde brondata is van vóór de uitbreiding met rijrichting, rijstroken, fietsstroken, spoor, water en kunstwerken. Kies "Bronnen verversen".' });
   return { wegvakken, knelpunten, fasen, verwerking: { op: data.opgehaald, lengte: seg.lengte, meldingen, ...(ander && 'werken' in ander ? { anderWerk: ander.werken, anderWerkStand: ander.stand } : {}) } };
